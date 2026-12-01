@@ -5,7 +5,7 @@ import { BillingCycle, cycleTotal, isPaidPlan } from '@/lib/planConfig';
 // ─────────────────────────────────────────────────────────────
 // Medição de marketing: consentimento (LGPD), origem do visitante (UTM)
 // e eventos para o Pixel da Meta e o GA4. Nada é enviado sem consentimento.
-// IDs vêm de NEXT_PUBLIC_META_PIXEL_ID e NEXT_PUBLIC_GA4_ID; sem eles, tudo vira no-op.
+// IDs vêm de NEXT_PUBLIC_META_PIXEL_ID, NEXT_PUBLIC_GA4_ID e NEXT_PUBLIC_GTM_ID; sem eles, tudo vira no-op.
 // ─────────────────────────────────────────────────────────────
 
 declare global {
@@ -18,6 +18,8 @@ declare global {
 
 export const PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID || '';
 export const GA4_ID = process.env.NEXT_PUBLIC_GA4_ID || '';
+/** Google Tag Manager. Pode ser trocado por NEXT_PUBLIC_GTM_ID sem mexer no código. */
+export const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || 'GTM-WCNTKH8C';
 
 const CONSENT_KEY = 'cl_consent';
 const FIRST_KEY = 'cl_attr_first';

@@ -3,11 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { GA4_ID, PIXEL_ID, captureAttribution, getConsent, setConsent, track, Consent } from '@/lib/client/tracking';
+import { GA4_ID, GTM_ID, PIXEL_ID, captureAttribution, getConsent, setConsent, track, Consent } from '@/lib/client/tracking';
 
 let loaded = false;
 
-/** Carrega o Pixel da Meta e o GA4 (uma vez, só após o consentimento). */
+/** Carrega o Pixel da Meta, o GA4 e o GTM (uma vez, só após o consentimento). */
 function loadTags() {
   if (loaded || typeof window === 'undefined') return;
   loaded = true;
@@ -35,12 +35,23 @@ function loadTags() {
     s.async = true; s.src = `https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`;
     document.head.appendChild(s);
   }
+
+  // GTM divide o dataLayer com o GA4 (é o mesmo do snippet oficial dos dois).
+  if (GTM_ID && !document.getElementById('gtm-script')) {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+    const s = document.createElement('script');
+    s.id = 'gtm-script'; s.async = true; s.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
+    document.head.appendChild(s);
+  }
 }
 
 function pageView(path: string) {
   if (getConsent() !== 'granted') return;
   window.fbq?.('track', 'PageView');
   window.gtag?.('event', 'page_view', { page_path: path, page_location: window.location.href });
+  // Para o GTM: o site troca de página sem recarregar, então cada troca vira um evento no dataLayer.
+  if (GTM_ID) window.dataLayer?.push({ event: 'cl_page_view', page_path: path, page_location: window.location.href });
   // A landing page (com a VSL) é o "conteúdo" da oferta.
   if (path === '/') track('ViewContent', { content_name: 'landing_vsl' });
 }
