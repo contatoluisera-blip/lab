@@ -38,7 +38,36 @@ export interface GenConfig {
   duration?: number;
   quality?: string;
   audio?: boolean;
+  /**
+   * Referências → vídeo: soma dos segundos dos vídeos de referência (arredondados para cima, um a um).
+   * A KIE cobra esses segundos; o servidor mede os arquivos e grava o valor medido.
+   */
+  refSeconds?: number;
 }
+
+/** Vídeos de referência aceitos no modo r2v (limites de cada modelo em docs.kie.ai, conferidos em 03/12/2026). */
+export interface RefVideoSpec {
+  /** Quantos vídeos a plataforma aceita (a KIE às vezes aceita mais). */
+  max: number;
+  /** Duração de cada vídeo, em segundos. */
+  minSeconds: number;
+  maxSeconds: number;
+  /** Soma das durações dos vídeos. */
+  maxTotalSeconds: number;
+  /** Vídeos de entrada + duração gerada não podem passar disto (Wan 3.0: 30 s). */
+  maxCombinedSeconds?: number;
+  /** Área em pixels aceita (Seedance: de 480p a 720p). */
+  minPixels?: number;
+  maxPixels?: number;
+  /** Como o prompt cita os vídeos. */
+  syntax?: string;
+  /** Preço em dólar com vídeo de referência (a KIE tem tabela própria e soma os segundos de entrada). */
+  priceUsd: (c: GenConfig, refSeconds: number) => number;
+}
+
+/** Arredondamento dos segundos de cada vídeo de referência (igual na tela e no servidor). */
+export const refVideoSeconds = (durations: number[]) => durations.reduce((t, d) => t + Math.max(1, Math.ceil(d - 0.05)), 0);
+
 
 export interface GenOption<T extends string | number = string> {
   value: T;
@@ -72,6 +101,8 @@ export interface GenModel {
   modeLimits?: Partial<Record<GenMode, { resolutions?: string[]; aspects?: string[] }>>;
   /** Como o prompt cita as imagens, por modo, quando o modelo tem sintaxe própria (ex.: @image1). */
   refSyntax?: Partial<Record<GenMode, string>>;
+  /** Aceita vídeos de referência no modo r2v. */
+  refVideos?: RefVideoSpec;
   defaults: GenConfig;
   /** Preço em dólar da configuração escolhida (tabela oficial da KIE); alguns modos têm tabela própria. */
   priceUsd: (c: GenConfig, mode?: GenMode) => number;
@@ -230,6 +261,7 @@ const perSec = (table: Record<string, number>, key: string | undefined, fallback
 
 const DUR_5_10: GenOption<number>[] = [{ value: 5, label: '5 s' }, { value: 10, label: '10 s' }];
 const DUR_5_15: GenOption<number>[] = [...DUR_5_10, { value: 15, label: '15 s' }];
+const SEEDANCE_PIXELS = { minPixels: 409_600, maxPixels: 927_408 };
 /** Seedance 2.5 aceita de 4 a 30 s; estas são as durações oferecidas. */
 const SEEDANCE25_DURS: GenOption<number>[] = [4, 5, 6, 8, 10, 12, 15].map(v => ({ value: v, label: `${v} s` }));
 
@@ -440,6 +472,11 @@ const EXTRA_MODELS: GenModel[] = [
     maxImages: { i2v: 10, r2v: 10 },
     maxImagesBy: (mode, c) => (mode === 'i2v' ? (c.duration === 10 ? 10 : 6) : undefined),
     refSyntax: { i2v: '@first_frame, @keyframe_1, @keyframe_2… e @last_frame', r2v: '@image_1, @image_2…' },
+    // Com vídeo: tabela menor, mas a KIE cobra o maior entre 2× a saída e entrada + saída (kie.ai/kling-4-0).
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 30, maxTotalSeconds: 30, syntax: '@video_1, @video_2…',
+      priceUsd: (c, ref) => { const out = c.duration === 10 ? 10 : 5; return ({ '720p': 0.085, '1080p': 0.1275 } as Record<string, number>)[c.resolution || '1080p'] * Math.max(2 * out, out + ref); },
+    },
     defaults: { aspect: '9:16', resolution: '1080p', duration: 5 },
     priceUsd: (c) => perSec({ '720p': 0.1425, '1080p': 0.2125 }, c.resolution, '1080p', c.duration === 10 ? 10 : 5),
   },
@@ -454,6 +491,11 @@ const EXTRA_MODELS: GenModel[] = [
     durations: DUR_5_10,
     nativeAudio: true,
     maxImages: { i2v: 2, r2v: 9 },
+    // Com vídeo: tabela menor × (segundos de entrada + saída) (kie.ai/seedance-2-0).
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 15, maxTotalSeconds: 15, ...SEEDANCE_PIXELS, syntax: 'Video1, Video2…',
+      priceUsd: (c, ref) => perSec({ '480p': 0.034, '720p': 0.075 }, c.resolution, '720p', (c.duration === 10 ? 10 : 5) + ref),
+    },
     defaults: { aspect: '9:16', resolution: '720p', duration: 5 },
     priceUsd: (c) => perSec({ '480p': 0.059, '720p': 0.124 }, c.resolution, '720p', c.duration === 10 ? 10 : 5),
   },
@@ -470,6 +512,11 @@ const EXTRA_MODELS: GenModel[] = [
     // A KIE aceita até 30 referências; a plataforma envia até 16 (MAX_INPUT_IMAGES).
     maxImages: { i2v: 2, r2v: 16 },
     refSyntax: { r2v: 'Image1, Image2… (dê um papel a cada uma)' },
+    // Com vídeo: tabela menor × (segundos de entrada + saída) (kie.ai/seedance-2-5).
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 30, maxTotalSeconds: 30, ...SEEDANCE_PIXELS, syntax: 'Video1, Video2…',
+      priceUsd: (c, ref) => perSec({ '480p': 0.085, '720p': 0.19, '1080p': 0.475 }, c.resolution, '720p', (c.duration || 5) + ref),
+    },
     defaults: { aspect: '9:16', resolution: '720p', duration: 5 },
     // Sem vídeo de entrada (kie.ai/seedance-2-5). O 4K sai em HEVC, que nem todo navegador toca: fica de fora.
     priceUsd: (c) => perSec({ '480p': 0.14, '720p': 0.315, '1080p': 0.79 }, c.resolution, '720p', c.duration || 5),
@@ -486,6 +533,10 @@ const EXTRA_MODELS: GenModel[] = [
     nativeAudio: true,
     maxImages: { i2v: 2, r2v: 10 },
     refSyntax: { r2v: 'Image1, Image2… (dê um papel a cada uma)' },
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 30, maxTotalSeconds: 30, ...SEEDANCE_PIXELS, syntax: 'Video1, Video2…',
+      priceUsd: (c, ref) => perSec({ '480p': 0.0575, '720p': 0.1275 }, c.resolution, '720p', (c.duration || 5) + ref),
+    },
     defaults: { aspect: '9:16', resolution: '720p', duration: 5 },
     priceUsd: (c) => perSec({ '480p': 0.0925, '720p': 0.205 }, c.resolution, '720p', c.duration || 5),
   },
@@ -500,6 +551,11 @@ const EXTRA_MODELS: GenModel[] = [
     // Imagem → vídeo só com o primeiro frame (a versão Flash não aceita intermediários nem final).
     maxImages: { i2v: 1, r2v: 10 },
     refSyntax: { i2v: '@first_frame', r2v: '@image_1, @image_2…' },
+    // Com vídeo: US$ 0,0565/s (kie.ai/kling-4-0-flash); a página não diz como soma a entrada, então segue a regra do Kling 4.0.
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 20, maxTotalSeconds: 20, syntax: '@video_1, @video_2…',
+      priceUsd: (c, ref) => { const out = c.duration || 5; return 0.0565 * Math.max(2 * out, out + ref); },
+    },
     defaults: { aspect: '9:16', duration: 5 },
     priceUsd: (c) => 0.085 * (c.duration || 5),
   },
@@ -515,6 +571,11 @@ const EXTRA_MODELS: GenModel[] = [
     audioToggle: true,
     maxImages: { i2v: 2, r2v: 10 },
     refSyntax: { r2v: 'Image1, Image2…' },
+    // Mesma tabela, cobrada sobre entrada + saída; entrada + saída até 30 s (kie.ai/wan3.0-video).
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 15, maxTotalSeconds: 15, maxCombinedSeconds: 30, syntax: 'Video1, Video2…',
+      priceUsd: (c, ref) => perSec({ '480P': 0.04, '720P': 0.08, '1080P': 0.16 }, c.resolution, '1080P', (c.duration || 5) + ref),
+    },
     defaults: { aspect: '9:16', resolution: '1080P', duration: 5, audio: true },
     // Mesmo preço com ou sem áudio (kie.ai/wan3.0-video).
     priceUsd: (c) => perSec({ '480P': 0.04, '720P': 0.08, '1080P': 0.16 }, c.resolution, '1080P', c.duration || 5),
@@ -530,6 +591,11 @@ const EXTRA_MODELS: GenModel[] = [
     durations: [{ value: 6, label: '6 s' }, { value: 10, label: '10 s' }, { value: 15, label: '15 s' }],
     nativeAudio: true,
     maxImages: { i2v: 2, r2v: 9 },
+    // Mesma tabela, cobrada sobre entrada + saída, mais as imagens (kie.ai/minimax-h3).
+    refVideos: {
+      max: 3, minSeconds: 2, maxSeconds: 15, maxTotalSeconds: 15,
+      priceUsd: (c, ref) => perSec({ '768P': 0.04, '2K': 0.065 }, c.resolution, '2K', (c.duration || 6) + ref) + 0.18,
+    },
     defaults: { aspect: '9:16', resolution: '2K', duration: 6 },
     // + US$ 0,02 por imagem de entrada: até 2 frames ou 9 referências, cobrados pelo máximo do modo.
     priceUsd: (c, mode) => perSec({ '768P': 0.04, '2K': 0.065 }, c.resolution, '2K', c.duration || 6)
@@ -744,6 +810,8 @@ export function normalizeConfig(model: GenModel, raw: GenConfig = {}, mode?: Gen
     duration: pick(model.durations, Number(raw.duration), model.defaults.duration),
     quality: pick(model.qualities, raw.quality, model.defaults.quality),
     audio: model.audioToggle ? Boolean(raw.audio ?? model.defaults.audio) : model.nativeAudio ? true : undefined,
+    refSeconds: mode === 'r2v' && model.refVideos && Number(raw.refSeconds) > 0
+      ? Math.min(Math.round(Number(raw.refSeconds)), model.refVideos.maxTotalSeconds) : undefined,
   };
   if (model.constrain) Object.assign(config, model.constrain(config));
   // Só as opções que o modelo tem (o Firestore não aceita campos vazios).
@@ -753,7 +821,7 @@ export function normalizeConfig(model: GenModel, raw: GenConfig = {}, mode?: Gen
 
 export function quote(model: GenModel, config: GenConfig, mode?: GenMode) {
   const c = normalizeConfig(model, config, mode);
-  const usd = model.priceUsd(c, mode);
+  const usd = mode === 'r2v' && model.refVideos && c.refSeconds ? model.refVideos.priceUsd(c, c.refSeconds) : model.priceUsd(c, mode);
   const credits = creditsForUsd(usd, model.minCredits?.(c) ?? KIND_MIN_CREDITS[model.kind]);
   return { usd, credits, kieCredits: Math.round(usd / KIE_USD_PER_CREDIT) };
 }
@@ -832,5 +900,7 @@ export const GEN_LIMITS = {
   videoMaxBytes: 10 * 1024 * 1024,
   videoMinSeconds: 2,
   videoMaxSeconds: 10,
+  /** Vídeos de referência (r2v): até 50 MB cada, o menor limite entre os modelos (Seedance 2 Fast e MiniMax H3). */
+  refVideoMaxBytes: 50 * 1024 * 1024,
   /** Gerações ativas por pessoa ao mesmo tempo: depende do plano (GEN_ACTIVE_LIMIT em planConfig.ts). */
 };

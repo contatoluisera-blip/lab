@@ -31,7 +31,7 @@ const jobs = () => adminDb.collection('gen_jobs') as admin.firestore.CollectionR
 const now = () => new Date().toISOString();
 
 export interface StoredJob extends GenJob {
-  inputPaths: { images: string[]; video?: string | null; lastFrame?: boolean };
+  inputPaths: { images: string[]; video?: string | null; lastFrame?: boolean; /** Vídeos de referência (r2v). */ refVideos?: string[] };
   negativePrompt?: string | null;
   kieTaskId?: string | null;
   expectedKieCredits: number;
@@ -111,16 +111,18 @@ async function submit(job: StoredJob) {
 
   let imageUrls: string[] = [];
   let videoUrl: string | undefined;
+  let refVideoUrls: string[] = [];
   try {
     imageUrls = await Promise.all((job.inputPaths?.images || []).map(signedRead));
     if (job.inputPaths?.video) videoUrl = await signedRead(job.inputPaths.video);
+    refVideoUrls = await Promise.all((job.inputPaths?.refVideos || []).map(signedRead));
   } catch (e: any) {
     console.error('[gen] falha ao assinar entradas', job.id, e?.message);
     return failJob(job.id, 'Não foi possível ler os arquivos enviados. Seu crédito foi devolvido; envie de novo.');
   }
 
   const payload = buildKiePayload(job.modelId, job.mode as GenMode, job.config as GenConfig, {
-    prompt: job.prompt, negativePrompt: job.negativePrompt || undefined, imageUrls, lastFrame: job.inputPaths?.lastFrame, videoUrl, title: job.title || undefined,
+    prompt: job.prompt, negativePrompt: job.negativePrompt || undefined, imageUrls, lastFrame: job.inputPaths?.lastFrame, videoUrl, refVideoUrls, title: job.title || undefined,
     music: job.musicOptions || null,
   });
   const result = await createKieTask(apiKey, payload, callbackUrl(job.id));

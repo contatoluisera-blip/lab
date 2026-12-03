@@ -7,12 +7,13 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // Arquivos de entrada da geração (frames, referências e vídeo para vídeo):
-    // cada pessoa só envia e lê na própria pasta, até 10 MB, imagem JPG/PNG ou vídeo MP4/MOV.
+    // cada pessoa só envia e lê na própria pasta: imagem JPG/PNG até 10 MB, vídeo MP4/MOV até 50 MB
+    // (o servidor ainda limita o vídeo para vídeo a 10 MB; os vídeos de referência vão até 50 MB).
     match /gen-inputs/{userId}/{fileName} {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow create: if request.auth != null && request.auth.uid == userId
-        && request.resource.size <= 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/(jpeg|png)|video/(mp4|quicktime)');
+        && ((request.resource.contentType.matches('image/(jpeg|png)') && request.resource.size <= 10 * 1024 * 1024)
+          || (request.resource.contentType.matches('video/(mp4|quicktime)') && request.resource.size <= 50 * 1024 * 1024));
       allow update, delete: if false;
     }
 

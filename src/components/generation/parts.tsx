@@ -153,3 +153,34 @@ export function VideoSlot({ value, onPick, onClear, busy, note }: {
     </div>
   );
 }
+
+/** Vídeos de referência (Referências → vídeo): lista com prévia e um botão para adicionar, um ou vários de uma vez. */
+export function RefVideoList({ items, max, busy, note, onPick, onRemove }: {
+  items: { preview: string; duration: number }[]; max: number; busy?: boolean; note: string;
+  onPick: (files: File[]) => void; onRemove: (index: number) => void;
+}) {
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {items.map((v, i) => (
+        <div key={v.preview} className="relative aspect-[3/4] rounded-xl overflow-hidden border border-white/10 bg-black/50">
+          <video src={v.preview} className="w-full h-full object-cover" muted playsInline loop autoPlay />
+          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 font-mono text-[10px] text-white">Vídeo {i + 1}</span>
+          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 font-mono text-[10px] text-brand-mint">{v.duration.toFixed(1)} s</span>
+          <button type="button" onClick={() => onRemove(i)}
+            className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white hover:bg-black" aria-label={`Remover vídeo ${i + 1}`}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ))}
+      {items.length < max && (
+        <label className="flex flex-col items-center justify-center gap-1.5 aspect-[3/4] rounded-xl border border-dashed border-white/15 bg-black/20 text-gray-500 hover:border-brand-emerald/50 hover:text-brand-mint cursor-pointer transition-colors">
+          {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Film className="w-5 h-5" />}
+          <span className="text-[11px] text-center px-2">Adicionar vídeo</span>
+          <span className="text-[9px] text-gray-600 text-center px-2 leading-tight">{note}</span>
+          <input type="file" accept="video/mp4,video/quicktime" multiple={max - items.length > 1} className="hidden"
+            onChange={e => { onPick(Array.from(e.target.files || [])); e.target.value = ''; }} />
+        </label>
+      )}
+    </div>
+  );
+}

@@ -18,6 +18,8 @@ export interface KieInputs {
    */
   lastFrame?: boolean;
   videoUrl?: string;
+  /** Referências → vídeo: vídeos de referência, na ordem (Video1 / @video_1…). */
+  refVideoUrls?: string[];
   /** Título da trilha (Suno). */
   title?: string;
   /** Parâmetros do Suno (Gerar Áudio). Sem eles: instrumental no V6. */
@@ -53,6 +55,8 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
     : inputs.prompt.slice(0, 2500);
   const f = mode === 'i2v' ? framesOf(inputs) : { first: undefined, middle: [] as string[], last: undefined };
   const firstLast = [f.first, f.last].filter(Boolean) as string[];
+  const refVideos = mode === 'r2v' ? (inputs.refVideoUrls || []).slice(0, 3) : [];
+  const videoTags = refVideos.map((_, i) => `@video_${i + 1}`);
 
   switch (modelId) {
     case 'nano-banana-2':
@@ -196,6 +200,7 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
           ...(first ? { first_frame_url: first } : {}),
           ...(last ? { last_frame_url: last } : {}),
           ...(refs.length ? { reference_image_urls: refs } : {}),
+          ...(refVideos.length ? { reference_video_urls: refVideos } : {}),
           aspect_ratio: first ? 'adaptive' : config.aspect || '9:16',
           resolution: res,
           duration: [4, 5, 6, 8, 10, 12, 15].includes(config.duration || 0) ? config.duration : 5,
@@ -205,10 +210,16 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
     }
     case 'kling-4-flash': {
       const duration = [5, 10, 15, 20].includes(config.duration || 0) ? config.duration : 5;
-      if (mode === 'r2v' && inputs.imageUrls.length) {
+      if (mode === 'r2v' && (inputs.imageUrls.length || refVideos.length)) {
+        const imgs = inputs.imageUrls.slice(0, 10);
         return {
           model: 'kling-4.0/flash-reference-to-video',
-          input: { prompt: citeKling(prompt, inputs.imageUrls.slice(0, 10).map((_, i) => `@image_${i + 1}`)), image_urls: inputs.imageUrls.slice(0, 10), aspect_ratio: config.aspect || '9:16', resolution: '720p', duration },
+          input: {
+            prompt: citeKling(prompt, [...imgs.map((_, i) => `@image_${i + 1}`), ...videoTags]),
+            ...(imgs.length ? { image_urls: imgs } : {}),
+            ...(refVideos.length ? { video_urls: refVideos } : {}),
+            aspect_ratio: config.aspect || '9:16', resolution: '720p', duration,
+          },
         };
       }
       return {
@@ -226,6 +237,7 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
           ...(first ? { first_frame_url: first } : {}),
           ...(last ? { last_frame_url: last } : {}),
           ...(refs.length ? { reference_image_urls: refs } : {}),
+          ...(refVideos.length ? { reference_video_urls: refVideos } : {}),
           resolution: ['480P', '720P', '1080P'].includes(config.resolution || '') ? config.resolution : '1080P',
           aspect_ratio: first ? 'adaptive' : config.aspect || '9:16',
           duration: [5, 10, 15, 30].includes(config.duration || 0) ? config.duration : 5,
@@ -237,10 +249,15 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
       const { first, last } = f;
       const duration = [6, 10, 15].includes(config.duration || 0) ? config.duration : 6;
       const resolution = config.resolution === '768P' ? '768P' : '2K';
-      if (mode === 'r2v' && inputs.imageUrls.length) {
+      if (mode === 'r2v' && (inputs.imageUrls.length || refVideos.length)) {
         return {
           model: 'minimax-h3/reference-to-video',
-          input: { prompt, reference_image_urls: inputs.imageUrls.slice(0, 9), aspect_ratio: config.aspect || '9:16', duration, resolution },
+          input: {
+            prompt,
+            ...(inputs.imageUrls.length ? { reference_image_urls: inputs.imageUrls.slice(0, 9) } : {}),
+            ...(refVideos.length ? { reference_video_urls: refVideos } : {}),
+            aspect_ratio: config.aspect || '9:16', duration, resolution,
+          },
         };
       }
       if (first) {
@@ -321,11 +338,17 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
     case 'kling-4': {
       const duration = config.duration === 10 ? 10 : 5;
       const resolution = config.resolution === '720p' ? '720p' : '1080p';
-      // Referências (@image_1…): até 10, sem frames.
-      if (mode === 'r2v' && inputs.imageUrls.length) {
+      // Referências (@image_1…, @video_1…): até 10 imagens e 3 vídeos, sem frames.
+      if (mode === 'r2v' && (inputs.imageUrls.length || refVideos.length)) {
+        const imgs = inputs.imageUrls.slice(0, 10);
         return {
           model: 'kling-4.0/reference-to-video',
-          input: { prompt: citeKling(prompt, inputs.imageUrls.slice(0, 10).map((_, i) => `@image_${i + 1}`)), image_urls: inputs.imageUrls.slice(0, 10), aspect_ratio: config.aspect || '9:16', resolution, duration },
+          input: {
+            prompt: citeKling(prompt, [...imgs.map((_, i) => `@image_${i + 1}`), ...videoTags]),
+            ...(imgs.length ? { image_urls: imgs } : {}),
+            ...(refVideos.length ? { video_urls: refVideos } : {}),
+            aspect_ratio: config.aspect || '9:16', resolution, duration,
+          },
         };
       }
       // Frames: inicial + intermediários (@keyframe_N, até 8) + final, no máximo 6 em 5 s e 10 em 10 s.
@@ -358,6 +381,7 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
           ...(first ? { first_frame_url: first } : {}),
           ...(last ? { last_frame_url: last } : {}),
           ...(refs.length ? { reference_image_urls: refs } : {}),
+          ...(refVideos.length ? { reference_video_urls: refVideos } : {}),
           aspect_ratio: first ? 'adaptive' : config.aspect || '9:16',
           resolution: config.resolution === '480p' ? '480p' : '720p',
           duration: config.duration === 10 ? 10 : 5,

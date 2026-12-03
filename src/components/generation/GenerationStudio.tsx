@@ -19,10 +19,10 @@ import { ensurePromptFits } from '@/lib/client/promptFit';
 import { compactStoredImage } from '@/lib/client/imageInput';
 import {
   GEN_LIMITS, GEN_MODES, GEN_TERMS_VERSION, GenConfig, GenJob, GenKind, GenMode, STATUS_LABEL,
-  getModel, maxImagesFor, modelsFor, normalizeConfig, optionsFor, quote,
+  getModel, maxImagesFor, modelsFor, normalizeConfig, optionsFor, quote, refVideoSeconds,
 } from '@/lib/generation';
 import { PROMPT_MODES, PromptMode } from '@/lib/promptStudio';
-import { AspectGlyph, Chip, ImageSlot, InputSlotState, ModelCard, StepHeader, VideoSlot } from './parts';
+import { AspectGlyph, Chip, ImageSlot, InputSlotState, ModelCard, RefVideoList, StepHeader, VideoSlot } from './parts';
 import { planMultiPick, skippedNotice } from '@/lib/client/multiPick';
 import { Viewfinder } from './Viewfinder';
 import { TermsModal } from './TermsModal';
@@ -76,17 +76,38 @@ function dataUrlToBlob(dataUrl: string) {
   return new Blob([bytes], { type });
 }
 
-async function videoDuration(file: File): Promise<number> {
+async function videoInfo(file: File): Promise<{ duration: number; width: number; height: number }> {
   const url = URL.createObjectURL(file);
   try {
     const v = document.createElement('video');
     v.preload = 'metadata';
     v.src = url;
     await new Promise<void>((resolve, reject) => { v.onloadedmetadata = () => resolve(); v.onerror = () => reject(new Error('Não foi possível ler este vídeo. Use MP4 ou MOV.')); });
-    return v.duration || 0;
+    return { duration: v.duration || 0, width: v.videoWidth, height: v.videoHeight };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Modelos que aceitam vídeo de referência, para a dica na tela. */
+const VIDEO_REF_MODELS = (() => {
+  const names = modelsFor('video', 'r2v').filter(m => m.refVideos).map(m => m.name);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} ou ${names[names.length - 1]}` : names[0] || '';
+})();
+
+const videoDuration = async (file: File) => (await videoInfo(file)).duration;
+
+type RefVideo = { file: File; preview: string; duration: number; width: number; height: number };
+
+/** O que impede este vídeo de servir de referência no modelo ('' = serve). */
+function refVideoProblem(v: { duration: number; width: number; height: number }, spec: NonNullable<ReturnType<typeof getModel>>['refVideos']) {
+  if (!spec) return '';
+  if (v.duration < spec.minSeconds - 0.1) return `tem ${v.duration.toFixed(1)} s e precisa de pelo menos ${spec.minSeconds} s.`;
+  if (v.duration > spec.maxSeconds + 0.3) return `tem ${v.duration.toFixed(1)} s. Corte um trecho de até ${spec.maxSeconds} s.`;
+  const px = v.width * v.height;
+  if (px && spec.maxPixels && px > spec.maxPixels) return `está em ${v.width}×${v.height}. Este modelo só aceita vídeo de 480p a 720p: exporte em 720p.`;
+  if (px && spec.minPixels && px < spec.minPixels) return `está em ${v.width}×${v.height}, abaixo do mínimo deste modelo (480p).`;
+  return '';
 }
 
 async function download(url: string, name: string) {
@@ -124,7 +145,14 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     return [...groups.entries()];
   }, [available]);
   const [configs, setConfigs] = useState<Record<string, GenConfig>>({});
-  const config = normalizeConfig(model, configs[model.id] || model.defaults, mode);
+  /** Vídeos de referência (Referências → vídeo). Ficam guardados ao trocar de modelo; só vão nos que aceitam. */
+  const [refVideos, setRefVideos] = useState<RefVideo[]>([]);
+  const refSpec = mode === 'r2v' ? model.refVideos : undefined;
+  const sentRefVideos = refSpec ? refVideos : [];
+  const config = normalizeConfig(model, {
+    ...(configs[model.id] || model.defaults),
+    refSeconds: sentRefVideos.length ? refVideoSeconds(sentRefVideos.map(v => v.duration)) : undefined,
+  }, mode);
   const setConfig = (patch: GenConfig) => setConfigs(prev => ({ ...prev, [model.id]: { ...config, ...patch } }));
   const price = quote(model, config, mode);
   const modeOpts = optionsFor(model, mode);
@@ -137,7 +165,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
   const [source, setSource] = useState<{ id?: string | null; label: string } | null>(null);
   const [slots, setSlots] = useState<(InputSlotState | null)[]>([]);
   const [video, setVideo] = useState<{ file: File; preview: string; duration: number } | null>(null);
-  const [busy, setBusy] = useState<number | 'video' | null>(null);
+  const [busy, setBusy] = useState<number | 'video' | 'refVideo' | null>(null);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -179,10 +207,10 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
       return Array.from({ length: maxInputs }, (_, i) => ({ label: i === 0 ? 'Imagem base' : `Referência ${i + 1}`, required: i === 0 }));
     }
     if (mode === 'r2v') {
-      return Array.from({ length: maxInputs }, (_, i) => ({ label: `Referência ${i + 1}`, required: i === 0 }));
+      return Array.from({ length: maxInputs }, (_, i) => ({ label: `Referência ${i + 1}`, required: i === 0 && !sentRefVideos.length }));
     }
     return [];
-  }, [mode, maxInputs]);
+  }, [mode, maxInputs, sentRefVideos.length]);
   // Os espaços aparecem conforme a pessoa preenche (frame inicial e final sempre à vista).
   const filledCount = slots.slice(0, slotDefs.length).filter(Boolean).length;
   const visibleSlots = mode === 'i2v'
@@ -196,6 +224,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     setError('');
     setSlots([]);
     if (m !== 'v2v' && video) { URL.revokeObjectURL(video.preview); setVideo(null); }
+    if (m !== 'r2v' && refVideos.length) { refVideos.forEach(v => URL.revokeObjectURL(v.preview)); setRefVideos([]); }
     const first = modelsFor(kind, m)[0];
     if (first && !first.modes.includes(m)) setModelId(first.id);
     if (!modelsFor(kind, m).some(x => x.id === modelId)) setModelId(first.id);
@@ -317,6 +346,41 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     }
   };
 
+  const pickRefVideos = async (files: File[]) => {
+    if (!refSpec || !files.length) return;
+    const notes: string[] = [];
+    const room = refSpec.max - refVideos.length;
+    if (files.length > room) notes.push(`Este modelo aceita até ${refSpec.max} vídeos de referência. ${files.length - room === 1 ? 'Um ficou' : `${files.length - room} ficaram`} de fora.`);
+    setBusy('refVideo');
+    const added: RefVideo[] = [];
+    try {
+      for (const file of files.slice(0, Math.max(0, room))) {
+        if (!/^video\/(mp4|quicktime)$/.test(file.type)) { notes.push(`${file.name}: envie em MP4 ou MOV.`); continue; }
+        if (file.size > GEN_LIMITS.refVideoMaxBytes) { notes.push(`${file.name}: passa de ${GEN_LIMITS.refVideoMaxBytes / 1024 / 1024} MB. Exporte um trecho menor ou em 720p.`); continue; }
+        try {
+          const info = await videoInfo(file);
+          const problem = refVideoProblem(info, refSpec);
+          if (problem) { notes.push(`${file.name}: ${problem}`); continue; }
+          added.push({ file, preview: URL.createObjectURL(file), ...info });
+        } catch {
+          notes.push(`${file.name}: não foi possível ler este vídeo. Use MP4 ou MOV.`);
+        }
+      }
+      const total = refVideoSeconds([...refVideos, ...added].map(v => v.duration));
+      if (total > refSpec.maxTotalSeconds) notes.push(`Os vídeos somam ${total} s e este modelo aceita até ${refSpec.maxTotalSeconds} s no total. Tire um vídeo ou use trechos mais curtos.`);
+      if (added.length) setRefVideos(prev => [...prev, ...added]);
+      setError(notes.join(' '));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeRefVideo = (index: number) => setRefVideos(prev => {
+    const v = prev[index];
+    if (v) URL.revokeObjectURL(v.preview);
+    return prev.filter((_, i) => i !== index);
+  });
+
   const generate = useCallback(async (skipTerms = false) => {
     if (!user) return;
     setError('');
@@ -326,6 +390,16 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     const missing = slotDefs.find((d, i) => d.required && !slots[i]);
     if (missing) { setError(`Envie a imagem: ${missing.label.toLowerCase()}.`); return; }
     if (mode === 'v2v' && !video) { setError('Envie o vídeo que será transformado.'); return; }
+    if (refSpec && sentRefVideos.length) {
+      if (sentRefVideos.length > refSpec.max) { setError(`Este modelo aceita até ${refSpec.max} vídeos de referência. Tire ${sentRefVideos.length - refSpec.max}.`); return; }
+      const problem = sentRefVideos.map(v => refVideoProblem(v, refSpec)).find(Boolean);
+      if (problem) { setError(`Um dos vídeos não serve para este modelo: ${problem}`); return; }
+      const total = refVideoSeconds(sentRefVideos.map(v => v.duration));
+      if (total > refSpec.maxTotalSeconds) { setError(`Os vídeos somam ${total} s e este modelo aceita até ${refSpec.maxTotalSeconds} s no total.`); return; }
+      if (refSpec.maxCombinedSeconds && total + (config.duration || 0) > refSpec.maxCombinedSeconds) {
+        setError(`Neste modelo os vídeos de referência mais a duração do vídeo vão até ${refSpec.maxCombinedSeconds} s. Escolha uma duração menor.`); return;
+      }
+    }
     const check = canUseTool(copy.tool, price.credits);
     if (!check.ok) { setError(check.message || 'Não foi possível gerar agora.'); return; }
 
@@ -352,13 +426,19 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
         videoPath = `gen-inputs/${user.uid}/${stamp}-video.${video.file.type === 'video/quicktime' ? 'mov' : 'mp4'}`;
         await uploadBytes(storageRef(storage, videoPath), video.file, { contentType: video.file.type });
       }
+      const refVideoPaths: string[] = [];
+      for (const [i, v] of sentRefVideos.entries()) {
+        const path = `gen-inputs/${user.uid}/${stamp}-ref-video-${i}.${v.file.type === 'video/quicktime' ? 'mov' : 'mp4'}`;
+        await uploadBytes(storageRef(storage, path), v.file, { contentType: v.file.type });
+        refVideoPaths.push(path);
+      }
 
       // Prompt trazido da cena ou do Gerador que passou do limite: o Claude enxuga antes de enviar.
       const finalPrompt = await ensurePromptFits(prompt.trim(), negative.trim());
       if (finalPrompt !== prompt.trim()) setPrompt(finalPrompt);
       const res = await callTool<{ id: string; position: number | null }>('/api/gen/create', {
         kind, mode, modelId: model.id, config, prompt: finalPrompt, negativePrompt: negative.trim(),
-        inputs: { images, video: videoPath, ...(mode === 'i2v' ? { lastFrame: !!filled[1] } : {}) }, promptId: source?.id || null,
+        inputs: { images, video: videoPath, ...(refVideoPaths.length ? { refVideos: refVideoPaths } : {}), ...(mode === 'i2v' ? { lastFrame: !!filled[1] } : {}) }, promptId: source?.id || null,
         projectId: sceneCtx?.project.id || null, sceneId: sceneCtx?.scene?.id || null,
       });
       setSelectedId(res.data.id);
@@ -380,7 +460,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     } finally {
       setSubmitting(false);
     }
-  }, [user, userProfile, prompt, negative, slots, slotDefs, mode, video, canUseTool, copy.tool, price.credits, kind, model.id, config, source, refreshProfile, sceneCtx]);
+  }, [user, userProfile, prompt, negative, slots, slotDefs, mode, video, refSpec, sentRefVideos, canUseTool, copy.tool, price.credits, kind, model.id, config, source, refreshProfile, sceneCtx]);
 
   const reuse = (job: GenJob) => {
     if (modes.some(m => m.id === job.mode)) changeMode(job.mode);
@@ -528,6 +608,25 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
                       : 'Diga no prompt o papel de cada uma (ex.: "a mulher da imagem 1 segura o produto da imagem 2").'}`}
                 </p>
               )}
+              {mode === 'r2v' && (refSpec ? (
+                <div className="mt-4">
+                  <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Vídeos de referência <span className="normal-case tracking-normal text-gray-600">(opcional)</span></p>
+                  <RefVideoList items={refVideos} max={refSpec.max} busy={busy === 'refVideo'} onPick={pickRefVideos} onRemove={removeRefVideo}
+                    note={`MP4 ou MOV · ${refSpec.minSeconds} a ${refSpec.maxSeconds} s${refSpec.maxPixels ? ' · até 720p' : ''}`} />
+                  <p className="text-[10px] text-gray-500 mt-2">
+                    Movimento, câmera ou ação para o modelo seguir. Até {refSpec.max} vídeos, somando até {refSpec.maxTotalSeconds} s
+                    {refSpec.maxCombinedSeconds ? ` (vídeos + duração do resultado até ${refSpec.maxCombinedSeconds} s)` : ''}.
+                    {refSpec.syntax ? ` Cite no prompt pela ordem: ${refSpec.syntax}` : ' Diga no prompt o que cada vídeo mostra (ex.: "siga o movimento de câmera do vídeo 1").'}
+                    {' '}Os segundos dos vídeos entram no preço.
+                  </p>
+                </div>
+              ) : refVideos.length > 0 ? (
+                <p className="mt-3 text-[10px] text-amber-300/90">
+                  {model.name} não aceita vídeo de referência: {refVideos.length === 1 ? 'o vídeo enviado fica' : `os ${refVideos.length} vídeos enviados ficam`} de fora. Para usá-los, escolha {VIDEO_REF_MODELS}.
+                </p>
+              ) : (
+                <p className="mt-3 text-[10px] text-gray-500">Quer usar vídeo de referência? Escolha {VIDEO_REF_MODELS}.</p>
+              ))}
             </div>
           )}
 

@@ -4,17 +4,18 @@ import { HttpError, requireUser } from '@/lib/server/auth';
 import { errorResponse } from '@/lib/server/tool';
 import { chargeCredit, refundCredit, ChargeResult, chargeFields } from '@/lib/server/credits';
 import { logPlatformAction } from '@/lib/firebase/logAction';
-import { GEN_LIMITS, GEN_TERMS_VERSION, GenMode, MAX_INPUT_IMAGES, getModel, maxImagesFor, normalizeConfig, quote } from '@/lib/generation';
+import { GEN_LIMITS, GEN_TERMS_VERSION, GenMode, MAX_INPUT_IMAGES, getModel, maxImagesFor, normalizeConfig, quote, refVideoSeconds } from '@/lib/generation';
 import { ToolId, genActiveLimit } from '@/lib/planConfig';
 import { sanitizeMusicOptions } from '@/lib/audioStudio';
 import { moderatePrompt } from '@/lib/server/generation/moderation';
 import { StoredJob, dispatchQueue, newJobId, queuePositions } from '@/lib/server/generation/queue';
 import { loadOwnedProject } from '@/lib/server/montagem/projects';
+import { storedVideoSeconds } from '@/lib/server/generation/videoMeta';
 
 export const dynamic = 'force-dynamic';
 
 /** Confere que o arquivo existe, é do próprio usuário e respeita tipo e tamanho. */
-async function checkInput(uid: string, path: unknown, kind: 'image' | 'video') {
+async function checkInput(uid: string, path: unknown, kind: 'image' | 'video' | 'refVideo') {
   // Entrada: arquivo enviado agora (gen-inputs) ou um resultado anterior da própria pessoa (gen-outputs).
   const own = typeof path === 'string' && (path.startsWith(`gen-inputs/${uid}/`) || path.startsWith(`gen-outputs/${uid}/`));
   if (typeof path !== 'string' || !own || path.includes('..')) {
@@ -29,6 +30,9 @@ async function checkInput(uid: string, path: unknown, kind: 'image' | 'video') {
   }
   if (kind === 'video' && (!/^video\/(mp4|quicktime)$/.test(type) || size > GEN_LIMITS.videoMaxBytes)) {
     throw new HttpError(400, 'bad_video', 'O vídeo precisa ser MP4 ou MOV de até 10 MB.');
+  }
+  if (kind === 'refVideo' && (!/^video\/(mp4|quicktime)$/.test(type) || size > GEN_LIMITS.refVideoMaxBytes)) {
+    throw new HttpError(400, 'bad_video', `O vídeo de referência precisa ser MP4 ou MOV de até ${GEN_LIMITS.refVideoMaxBytes / 1024 / 1024} MB.`);
   }
   return path;
 }
@@ -80,9 +84,29 @@ export async function POST(req: Request) {
     const maxImages = maxImagesFor(model, mode, body.config || {});
     if (images.length > maxImages) throw new HttpError(400, 'too_many_images', `Este modelo aceita até ${maxImages} imagem(ns) neste modo.`);
     if ((mode === 'i2v' || mode === 'i2i') && !images.length) throw new HttpError(400, 'missing_image', 'Envie a imagem de entrada.');
-    if (mode === 'r2v' && !images.length) throw new HttpError(400, 'missing_image', 'Envie pelo menos uma imagem de referência.');
     const imagePaths = await Promise.all(images.map(p => checkInput(uid, p, 'image')));
     const videoPath = mode === 'v2v' ? await checkInput(uid, body.inputs?.video, 'video') : null;
+
+    // Vídeos de referência (r2v): a duração é medida no arquivo, porque a KIE cobra esses segundos.
+    const spec = mode === 'r2v' ? model.refVideos : undefined;
+    const rawRefVideos: unknown[] = Array.isArray(body.inputs?.refVideos) ? body.inputs.refVideos.slice(0, 4) : [];
+    if (rawRefVideos.length && !spec) throw new HttpError(400, 'refvideo_unsupported', 'Este modelo não aceita vídeo de referência. Escolha outro ou tire os vídeos.');
+    if (spec && rawRefVideos.length > spec.max) throw new HttpError(400, 'too_many_videos', `Este modelo aceita até ${spec.max} vídeos de referência.`);
+    const refVideoPaths = await Promise.all(rawRefVideos.map(p => checkInput(uid, p, 'refVideo')));
+    const refDurations = await Promise.all(refVideoPaths.map(p => storedVideoSeconds(p).catch(() => null)));
+    if (refDurations.some(d => d === null)) throw new HttpError(400, 'bad_video', 'Não conseguimos ler a duração de um dos vídeos. Exporte de novo em MP4 e envie.');
+    if (spec) {
+      for (const d of refDurations as number[]) {
+        if (d < spec.minSeconds - 0.1 || d > spec.maxSeconds + 0.3) {
+          throw new HttpError(400, 'bad_video_length', `Cada vídeo de referência precisa ter de ${spec.minSeconds} a ${spec.maxSeconds} s (um deles tem ${d.toFixed(1)} s).`);
+        }
+      }
+    }
+    const refSeconds = refVideoSeconds(refDurations as number[]);
+    if (spec && refSeconds > spec.maxTotalSeconds) {
+      throw new HttpError(400, 'bad_video_length', `Os vídeos de referência somam ${refSeconds} s. Neste modelo o total vai até ${spec.maxTotalSeconds} s.`);
+    }
+    if (mode === 'r2v' && !images.length && !refVideoPaths.length) throw new HttpError(400, 'missing_image', 'Envie pelo menos uma imagem ou vídeo de referência.');
 
     // Limite por pessoa: evita que uma conta ocupe a fila inteira.
     const active = await adminDb.collection('gen_jobs').where('uid', '==', uid).where('active', '==', true).get();
@@ -100,7 +124,10 @@ export async function POST(req: Request) {
       sceneId = project.scenes.some(s => s.id === body.sceneId) ? String(body.sceneId) : null;
     }
 
-    const config = normalizeConfig(model, body.config || {}, mode);
+    const config = normalizeConfig(model, { ...(body.config || {}), refSeconds: refSeconds || undefined }, mode);
+    if (spec?.maxCombinedSeconds && refSeconds && refSeconds + (config.duration || 0) > spec.maxCombinedSeconds) {
+      throw new HttpError(400, 'bad_video_length', `Neste modelo os vídeos de referência mais a duração do vídeo vão até ${spec.maxCombinedSeconds} s. Escolha uma duração menor ou vídeos mais curtos.`);
+    }
     const price = quote(model, config, mode);
     charge = await chargeCredit(uid, tool, price.credits);
 
@@ -120,7 +147,7 @@ export async function POST(req: Request) {
       status: 'queued',
       active: true,
       outputs: [],
-      inputPaths: { images: imagePaths, video: videoPath, ...(mode === 'i2v' ? { lastFrame: body.inputs?.lastFrame === true || (body.inputs?.lastFrame === undefined && imagePaths.length === 2) } : {}) },
+      inputPaths: { images: imagePaths, video: videoPath, ...(refVideoPaths.length ? { refVideos: refVideoPaths } : {}), ...(mode === 'i2v' ? { lastFrame: body.inputs?.lastFrame === true || (body.inputs?.lastFrame === undefined && imagePaths.length === 2) } : {}) },
       promptId: typeof body.promptId === 'string' ? body.promptId.slice(0, 64) : null,
       projectId,
       sceneId,
