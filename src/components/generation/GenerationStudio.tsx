@@ -462,6 +462,17 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     }
   }, [user, userProfile, prompt, negative, slots, slotDefs, mode, video, refSpec, sentRefVideos, canUseTool, copy.tool, price.credits, kind, model.id, config, source, refreshProfile, sceneCtx]);
 
+  /** Resposta à oferta da reserva: aceitou, cobra a diferença; recusou, o crédito volta. */
+  const answerFallback = async (job: GenJob, accept: boolean) => {
+    setError('');
+    try {
+      await callTool('/api/gen/fallback', { jobId: job.id, accept });
+      refreshProfile();
+    } catch (e: any) {
+      setError(e.message || 'Não foi possível responder agora. Tente de novo.');
+    }
+  };
+
   const reuse = (job: GenJob) => {
     if (modes.some(m => m.id === job.mode)) changeMode(job.mode);
     setModelId(job.modelId);
@@ -735,8 +746,15 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
 
         {/* Palco */}
         <section aria-label="Resultado" className="lg:col-span-7 order-1 lg:order-2 space-y-4 lg:sticky lg:top-2">
+          {jobs.some(j => j.status === 'awaiting_confirmation' && j.id !== selected?.id) && (
+            <button type="button" onClick={() => setSelectedId(jobs.find(j => j.status === 'awaiting_confirmation')!.id)}
+              className="w-full flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-300/30 bg-amber-300/10 text-left text-xs text-amber-100 hover:border-amber-300/60">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" /> Uma geração está esperando sua resposta para sair pelo provedor reserva. Toque para ver.
+            </button>
+          )}
           <Viewfinder kind={kind} job={selected} aspect={config.aspect} position={selected ? positions[selected.id] : null}
-            onDownload={(url, job) => download(url, `creator-lab-${job.id}.${job.kind === 'video' ? 'mp4' : 'png'}`)} />
+            onDownload={(url, job) => download(url, `creator-lab-${job.id}.${job.kind === 'video' ? 'mp4' : 'png'}`)}
+            onFallback={answerFallback} />
 
           {selected && selected.status === 'completed' && (
             <div className="flex flex-wrap gap-2">
@@ -777,7 +795,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
                         : <img src={out.url} alt="" className="w-full h-full object-cover" />)}
                       {!out && (
                         <span className="absolute inset-0 flex items-center justify-center">
-                          {j.status === 'failed' ? <AlertTriangle className="w-4 h-4 text-amber-300" /> : <Loader2 className="w-4 h-4 text-brand-mint animate-spin" />}
+                          {j.status === 'failed' || j.status === 'awaiting_confirmation' ? <AlertTriangle className="w-4 h-4 text-amber-300" /> : <Loader2 className="w-4 h-4 text-brand-mint animate-spin" />}
                         </span>
                       )}
                       <span className="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-black/70 text-[8px] font-mono uppercase tracking-wider text-gray-300 truncate">

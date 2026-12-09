@@ -105,6 +105,8 @@ export interface GenModel {
   refSyntax?: Partial<Record<GenMode, string>>;
   /** Aceita vídeos de referência no modo r2v. */
   refVideos?: RefVideoSpec;
+  /** Reserva na OpenRouter quando a KIE cai (o mesmo modelo, preço próprio). Sem o campo: não há reserva. */
+  fallback?: FallbackSpec;
   defaults: GenConfig;
   /** Preço em dólar da configuração escolhida (tabela oficial da KIE); alguns modos têm tabela própria. */
   priceUsd: (c: GenConfig, mode?: GenMode) => number;
@@ -800,11 +802,89 @@ const AUDIO_MODELS: GenModel[] = [
   },
 ];
 
+// ── Reserva na OpenRouter ─────────────────────────────────────────────────────
+/**
+ * Quando a KIE cai, a geração pode sair pelo mesmo modelo na OpenRouter, com o aceite da pessoa.
+ * O custo de cada modelo lá vem dos catálogos públicos (openrouter.ai/api/v1/images/models e
+ * /videos/models, conferidos em 09/12/2026), mais a taxa de 5,5% da compra de créditos.
+ * O crédito da reserva segue a mesma regra de preço da plataforma (`creditsForUsd`): a margem não muda.
+ * Só entram os modos que a OpenRouter aceita do mesmo jeito: na reserva não há referências de vídeo
+ * (r2v), nem frames intermediários.
+ */
+export interface FallbackSpec {
+  /** Modelo equivalente na OpenRouter. */
+  orModel: string;
+  /** Custo em US$ na OpenRouter, sem a taxa. null = esta configuração ou modo não existe lá. */
+  costUsd: (c: GenConfig, mode: GenMode, inputs: FallbackInputs) => number | null;
+  /** Frames de vídeo aceitos na reserva (imagem → vídeo). */
+  frames?: 'first' | 'first_last';
+}
+export interface FallbackInputs { images: number }
+export const OPENROUTER_FEE = 1.055;
+
+/** Tokens de vídeo do Seedance (largura × altura × 24 quadros × segundos ÷ 1024). */
+const SEEDANCE_PX: Record<string, [number, number]> = { '480p': [480, 854], '720p': [720, 1280], '1080p': [1080, 1920] };
+const seedanceTokens = (res: string | undefined, seconds: number) => {
+  const [w, h] = SEEDANCE_PX[res || '720p'] || SEEDANCE_PX['720p'];
+  return (w * h * 24 * seconds) / 1024;
+};
+const videoOnly = (mode: GenMode) => mode === 't2v' || mode === 'i2v';
+const imageOnly = (mode: GenMode) => mode === 't2i' || mode === 'i2i';
+/** Gemini (Nano Banana): cobra por token de imagem gerada (1K, 2K, 4K). */
+const geminiTokens: Record<string, number> = { '1K': 1120, '2K': 1680, '4K': 2520 };
+
+const FALLBACKS: Record<string, FallbackSpec> = {
+  // Imagens
+  'nano-banana-2': { orModel: 'google/gemini-3.1-flash-image', costUsd: (c, m, i) => imageOnly(m) ? (geminiTokens[c.resolution || '2K'] ?? 2520) * 6e-5 + i.images * 0.001 : null },
+  'nano-banana-21': { orModel: 'google/gemini-nano-banana-2.1', costUsd: (c, m, i) => imageOnly(m) ? (geminiTokens[c.resolution || '2K'] ?? 2520) * 3e-5 + i.images * 0.001 : null },
+  'nano-banana-pro': { orModel: 'google/gemini-3-pro-image', costUsd: (c, m, i) => imageOnly(m) ? (c.resolution === '4K' ? 2000 : 1120) * 1.2e-4 + i.images * 0.002 : null },
+  // OpenAI: a OpenRouter cobra a tabela oficial por token, a mesma que a KIE repassa; 15% de folga.
+  'gpt-image-2': { orModel: 'openai/gpt-image-2', costUsd: (c, m) => imageOnly(m) ? (getModel('gpt-image-2')!.priceUsd(c, m)) * 1.15 : null },
+  'gpt-image-26': { orModel: 'openai/gpt-image-2.6-sunburst', costUsd: (c, m) => imageOnly(m) ? gpt26Price(c, m) * 1.15 : null },
+  'gpt-image-26-flare': { orModel: 'openai/gpt-image-2.6-flare', costUsd: (c, m) => imageOnly(m) ? gpt26Price(c, m) * 1.15 : null },
+  'seedream-55': { orModel: 'bytedance-seed/seedream-5-5', costUsd: (c, m, i) => !imageOnly(m) || c.resolution === '3K' ? null : (c.resolution === '1K' ? 0.02 : 0.035) + i.images * 0.008 },
+  'seedream-5-pro': { orModel: 'bytedance-seed/seedream-5-0-pro', costUsd: (c, m, i) => imageOnly(m) ? (c.resolution === '1K' ? 0.045 : 0.09) + i.images * 0.003 : null },
+  'flux-3-klein': { orModel: 'black-forest-labs/flux-3-image-klein', costUsd: (c, m) => imageOnly(m) ? ({ '1K': 0.009, '2K': 0.014, '4K': 0.036 } as Record<string, number>)[c.resolution || '2K'] ?? 0.036 : null },
+  // Vídeos (texto → vídeo e imagem → vídeo)
+  'seedance-fast': { orModel: 'bytedance/seedance-2.0-fast', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? seedanceTokens(c.resolution, c.duration || 5) * 5.6e-6 : null },
+  'seedance-25': { orModel: 'bytedance/seedance-2.5', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? seedanceTokens(c.resolution, c.duration || 5) * (c.resolution === '1080p' ? 1.17e-5 : 1.07e-5) : null },
+  'seedance-25-flash': { orModel: 'bytedance/seedance-2.5-flash', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? seedanceTokens(c.resolution, c.duration || 5) * 7e-6 : null },
+  'wan-30': { orModel: 'alibaba/wan-3.0', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? (({ '480P': 0.05, '720P': 0.1, '1080P': 0.2 } as Record<string, number>)[c.resolution || '1080P'] ?? 0.2) * (c.duration || 5) : null },
+  // Na OpenRouter o MiniMax H3 (Hailuo 3) só sai em 2K: a reserva cobra o 2K mesmo se a pessoa pediu 768p.
+  'minimax-h3': { orModel: 'minimax/hailuo-3', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? 0.13 * (c.duration || 6) : null },
+  'happyhorse-11': { orModel: 'alibaba/happyhorse-1.1', frames: 'first', costUsd: (c, m) => videoOnly(m) ? (c.resolution === '720p' ? 0.0988 : 0.1278) * (c.duration || 5) : null },
+  // Grok na OpenRouter: até 720p.
+  'grok-imagine': { orModel: 'x-ai/grok-imagine-video', frames: 'first', costUsd: (c, m) => videoOnly(m) && c.resolution !== '1080p' ? (c.resolution === '480p' ? 0.05 : 0.07) * (c.duration || 6) + (m === 'i2v' ? 0.002 : 0) : null },
+  'veo-fast': { orModel: 'google/veo-3.1-fast', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? (c.resolution === '720p' ? 0.10 : 0.12) * 8 : null },
+  'veo-lite': { orModel: 'google/veo-3.1-lite', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? (c.resolution === '720p' ? 0.05 : 0.08) * 8 : null },
+  'veo-quality': { orModel: 'google/veo-3.1', frames: 'first_last', costUsd: (c, m) => videoOnly(m) ? 0.40 * 8 : null },
+};
+
 export const GEN_MODELS: GenModel[] = [
   ...BASE_MODELS.map(m => ({ ...m, ...BASE_FAMILY[m.id] })),
   ...EXTRA_MODELS,
   ...AUDIO_MODELS,
-];
+].map(m => (FALLBACKS[m.id] ? { ...m, fallback: FALLBACKS[m.id] } : m));
+
+/**
+ * Preço da geração pela reserva (OpenRouter), na mesma regra de crédito da plataforma.
+ * null = o modelo ou a configuração não tem reserva.
+ */
+export function fallbackQuote(model: GenModel, config: GenConfig, mode: GenMode, inputs: FallbackInputs) {
+  const spec = model.fallback;
+  if (!spec) return null;
+  const c = normalizeConfig(model, config, mode);
+  const cost = spec.costUsd(c, mode, inputs);
+  if (cost == null) return null;
+  const usd = cost * OPENROUTER_FEE;
+  const credits = creditsForUsd(usd, model.minCredits?.(c) ?? KIND_MIN_CREDITS[model.kind]);
+  return { usd, credits, orModel: spec.orModel };
+}
+
+/** Modelos que têm reserva num modo (para sugerir outro quando um modelo cai sem reserva). */
+export function modelsWithFallback(kind: GenKind, mode: GenMode) {
+  return modelsFor(kind, mode).filter(m => m.fallback && m.fallback.costUsd(normalizeConfig(m, m.defaults, mode), mode, { images: 0 }) != null);
+}
 
 export const GEN_MODES: Record<GenKind, { id: GenMode; label: string; description: string }[]> = {
   image: [
@@ -891,7 +971,22 @@ export function minCredits(model: GenModel) {
   return min;
 }
 
-export type GenStatus = 'queued' | 'submitting' | 'processing' | 'finalizing' | 'completed' | 'failed';
+/** awaiting_confirmation: a KIE caiu e a pessoa decide se gera pela reserva (mais cara) ou recebe o crédito de volta. */
+export type GenStatus = 'queued' | 'submitting' | 'processing' | 'finalizing' | 'completed' | 'failed' | 'awaiting_confirmation';
+
+/** Oferta de geração pela reserva (OpenRouter), gravada no pedido enquanto espera o aceite. */
+export interface GenFallbackOffer {
+  /** Créditos pela reserva (o total; a pessoa já pagou `credits`). */
+  credits: number;
+  /** Diferença a cobrar se aceitar. */
+  extra: number;
+  orModel: string;
+  /** Custo previsto na OpenRouter, em US$ (com a taxa). */
+  usd: number;
+  offeredAt: string;
+  /** Prazo para responder; depois disso o crédito volta sozinho. */
+  expiresAt: string;
+}
 
 export interface GenOutput {
   url: string;
@@ -930,6 +1025,10 @@ export interface GenJob {
   words?: { w: string; s: number; e: number }[];
   /** Título dado pela pessoa (trilha, locução ou efeito). */
   title?: string | null;
+  /** Por onde a geração saiu. Sem o campo = KIE. */
+  provider?: 'kie' | 'openrouter';
+  /** A KIE caiu: oferta de reserva esperando o aceite (status awaiting_confirmation). */
+  fallback?: GenFallbackOffer | null;
   createdAt: string;
   submittedAt?: string | null;
   completedAt?: string | null;
@@ -942,6 +1041,7 @@ export const STATUS_LABEL: Record<GenStatus, string> = {
   finalizing: 'Finalizando',
   completed: 'Pronto',
   failed: 'Falhou',
+  awaiting_confirmation: 'Aguardando sua resposta',
 };
 
 /** Limites de entrada (iguais na tela e no servidor). */

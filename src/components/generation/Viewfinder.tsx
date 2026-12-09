@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Clapperboard, ImageIcon } from 'lucide-react';
+import { AlertTriangle, Download, Clapperboard, ImageIcon, Loader2, ShieldCheck } from 'lucide-react';
 import { GenJob, GenKind, STATUS_LABEL } from '@/lib/generation';
 
 function useElapsed(since?: string | null, running?: boolean) {
@@ -38,14 +38,23 @@ function Corners({ live }: { live: boolean }) {
  * O palco: mostra o resultado selecionado num visor na proporção certa.
  * Enquanto gera, vira um visor "gravando" com status, posição na fila e tempo decorrido.
  */
-export function Viewfinder({ kind, job, aspect, position, onDownload }: {
+export function Viewfinder({ kind, job, aspect, position, onDownload, onFallback }: {
   kind: GenKind;
   job: GenJob | null;
   aspect?: string;
   position?: number | null;
   onDownload: (url: string, job: GenJob) => void;
+  /** Resposta à oferta da reserva (a KIE caiu). */
+  onFallback?: (job: GenJob, accept: boolean) => Promise<void>;
 }) {
-  const pending = !!job && job.active;
+  const offer = job?.status === 'awaiting_confirmation' ? job.fallback : null;
+  const pending = !!job && job.active && !offer;
+  const [answering, setAnswering] = useState<'yes' | 'no' | null>(null);
+  const answer = async (accept: boolean) => {
+    if (!job || !onFallback) return;
+    setAnswering(accept ? 'yes' : 'no');
+    try { await onFallback(job, accept); } finally { setAnswering(null); }
+  };
   const elapsed = useElapsed(job?.submittedAt || job?.createdAt, pending);
   const r = ratio(job?.config?.aspect || aspect);
   const output = job?.status === 'completed' ? job.outputs?.[0] : null;
@@ -96,6 +105,31 @@ export function Viewfinder({ kind, job, aspect, position, onDownload }: {
                 {job!.status === 'queued'
                   ? 'Muita gente gerando agora. Seu pedido sai em instantes, na ordem de chegada.'
                   : kind === 'video' ? 'Vídeos levam de 1 a 5 minutos. Pode navegar pela plataforma: o resultado fica salvo aqui.' : 'Imagens levam de 10 a 60 segundos.'}
+              </p>
+            </div>
+          )}
+
+          {offer && job && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 gap-3 bg-black/40">
+              <ShieldCheck className="w-8 h-8 text-brand-mint" />
+              <p className="text-sm font-semibold text-white">O provedor principal está fora do ar agora</p>
+              <p className="text-xs text-gray-300 leading-relaxed max-w-sm">
+                Dá para gerar já pelo provedor reserva, com o mesmo modelo ({job.modelName}). Por lá esta geração custa
+                {' '}<strong className="text-white">{offer.credits} créditos</strong> em vez de {job.credits}:
+                {' '}<strong className="text-brand-mint">+{offer.extra} créditos</strong> além do que você já pagou.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 mt-1">
+                <button type="button" disabled={!!answering} onClick={() => answer(true)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand-emerald text-black text-xs font-bold hover:bg-brand-mint disabled:opacity-60">
+                  {answering === 'yes' && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Gerar por +{offer.extra} créditos
+                </button>
+                <button type="button" disabled={!!answering} onClick={() => answer(false)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] border border-white/15 text-xs font-semibold text-gray-200 hover:bg-white/10 disabled:opacity-60">
+                  {answering === 'no' && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Não, devolver meus créditos
+                </button>
+              </div>
+              <p className="text-[10px] text-gray-500 max-w-xs">
+                Sem resposta até {new Date(offer.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}, os {job.credits} créditos voltam sozinhos.
               </p>
             </div>
           )}
