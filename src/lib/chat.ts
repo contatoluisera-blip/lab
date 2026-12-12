@@ -34,6 +34,8 @@ export interface ChatModel {
   efforts: ChatEffort[];
   defaultEffort: ChatEffort;
   highlight?: string;
+  /** Tokens de entrada que a KIE soma por conta própria em cada pedido (instruções internas do endpoint). */
+  hiddenInput?: number;
 }
 
 export const CHAT_MODELS: ChatModel[] = [
@@ -43,6 +45,8 @@ export const CHAT_MODELS: ChatModel[] = [
     tagline: 'O GPT mais novo e mais capaz: raciocínio profundo para estratégia, roteiro e análise.',
     price: { input: 2.4, cachedInput: 0.12, output: 12 },
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'medium',
+    // Medido em 12/12/2026: ~5.090 tokens de entrada num "diga oi" (a KIE cobra pelo uso informado).
+    hiddenInput: 5_100,
   },
   {
     id: 'gpt-6-2-astra', kieModel: 'gpt-6-2-astra', api: 'responses', family: 'OpenAI',
@@ -131,7 +135,7 @@ export const chatCredits = (usd: number) => creditsForUsd(usd, 1);
  * máxima prevista para o esforço. A cobrança final é o uso real, nunca acima disto.
  */
 export function chatReserve(model: ChatModel, effort: ChatEffort, contextChars: number, webSearch: boolean) {
-  const input = SYSTEM_TOKENS + estimateTokens(contextChars) + (webSearch ? WEB_SEARCH_INPUT : 0);
+  const input = SYSTEM_TOKENS + (model.hiddenInput || 0) + estimateTokens(contextChars) + (webSearch ? WEB_SEARCH_INPUT : 0);
   const usd = chatCostUsd(model, { inputTokens: input, outputTokens: OUTPUT_BUDGET[effort] });
   return { usd, credits: chatCredits(usd) };
 }
@@ -139,7 +143,7 @@ export function chatReserve(model: ChatModel, effort: ChatEffort, contextChars: 
 /** Custo típico de uma pergunta curta (para a tela): ~1.500 tokens de entrada e a saída média do esforço. */
 export function chatTypical(model: ChatModel, effort: ChatEffort) {
   const output = { low: 800, medium: 1_800, high: 4_000, xhigh: 7_000, max: 12_000 }[effort];
-  return chatCredits(chatCostUsd(model, { inputTokens: 1_500, outputTokens: output }));
+  return chatCredits(chatCostUsd(model, { inputTokens: 1_500 + (model.hiddenInput || 0), outputTokens: output }));
 }
 
 /** Instruções do assistente (vão em toda mensagem). */

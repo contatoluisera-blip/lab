@@ -224,7 +224,7 @@ export default function ChatPage() {
                 {m.role === 'user' ? m.content : <Markdown text={m.content} />}
                 {m.role === 'assistant' && (
                   <p className="mt-1 text-[10px] text-gray-500">
-                    {chatModelById(m.modelId || '')?.name || ''}{m.effort ? ` · ${EFFORT_LABEL[m.effort].label}` : ''}{m.webSearch ? ' · com busca' : ''}{typeof m.credits === 'number' ? ` · ${m.credits} crédito${m.credits === 1 ? '' : 's'}` : ''}
+                    {chatModelById(m.modelId || '')?.name || ''}{m.effort ? ` · ${EFFORT_LABEL[m.effort].label}` : ''}{m.webSearch ? ' · com busca' : ''}{typeof m.credits === 'number' ? (m.credits === 0 ? ' · 1º uso grátis' : ` · ${m.credits} crédito${m.credits === 1 ? '' : 's'}`) : ''}
                   </p>
                 )}
               </div>
