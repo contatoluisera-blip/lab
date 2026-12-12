@@ -86,6 +86,8 @@ export interface GenModel {
   resolutions?: GenOption[];
   durations?: GenOption<number>[];
   qualities?: GenOption[];
+  /** Título do grupo de `qualities` na tela, quando o campo serve a outra coisa (ex.: fundo do Nano Banana 3). */
+  qualityLabel?: string;
   /** Áudio opcional (liga e desliga). */
   audioToggle?: boolean;
   /** Áudio sempre gerado pelo modelo. */
@@ -348,7 +350,58 @@ const EXTRA_MODELS: GenModel[] = [
     minCredits: () => 5, // rascunho
   },
   {
-    id: 'nano-banana-21', kind: 'image', family: 'Google', featured: true, highlight: 'Mais novo',
+    id: 'nano-banana-3', kind: 'image', family: 'Google', featured: true, highlight: 'Mais novo',
+    name: 'Nano Banana 3',
+    tagline: 'O Nano Banana mais novo: até 8K, fundo transparente e até 14 referências (10 de objeto e 4 de personagem).',
+    badges: ['Até 8K', 'Fundo transparente', 'Até 14 referências'],
+    modes: ['t2i', 'i2i'],
+    // Proporções aceitas pela KIE (docs.kie.ai/market/google/nano-banana-3, 12/12/2026); "auto" fica de fora.
+    aspects: [
+      ...IMAGE_ASPECTS,
+      { value: '2:3', label: '2:3', hint: 'Retrato' }, { value: '3:2', label: '3:2', hint: 'Foto' },
+      { value: '4:3', label: '4:3', hint: 'Clássico' }, { value: '5:4', label: '5:4', hint: 'Quase quadrado' },
+      { value: '1:4', label: '1:4', hint: 'Faixa alta' }, { value: '4:1', label: '4:1', hint: 'Banner' },
+      { value: '1:8', label: '1:8', hint: 'Faixa muito alta' }, { value: '8:1', label: '8:1', hint: 'Banner longo' },
+    ],
+    resolutions: [
+      { value: '1K', label: '1K', hint: 'Teste' }, { value: '2K', label: '2K', hint: 'Entrega' },
+      { value: '4K', label: '4K', hint: 'Impressão' }, { value: '8K', label: '8K', hint: 'Máxima' },
+    ],
+    // O campo `background` da KIE: auto, transparent (PNG com transparência) ou opaque.
+    qualityLabel: 'Fundo',
+    qualities: [
+      { value: 'auto', label: 'Automático' },
+      { value: 'transparent', label: 'Transparente', hint: 'PNG recortado' },
+      { value: 'opaque', label: 'Sólido' },
+    ],
+    maxImages: { i2i: 14 },
+    defaults: { aspect: '9:16', resolution: '2K', quality: 'auto' },
+    // kie.ai/nano-banana-3 (12/12/2026): 1K US$ 0,02 · 2K 0,03 · 4K 0,045 · 8K 0,09 por imagem.
+    priceUsd: (c) => ({ '1K': 0.02, '2K': 0.03, '4K': 0.045, '8K': 0.09 } as Record<string, number>)[c.resolution || '2K'] ?? 0.09,
+  },
+  {
+    id: 'kling-image-4', kind: 'image', family: 'Kling', highlight: 'Novo',
+    name: 'Kling Image 4.0',
+    tagline: 'O modelo de imagem da Kling: de 2K a 8K, com até 10 referências citadas no prompt.',
+    badges: ['De 2K a 8K', 'Até 10 referências'],
+    modes: ['t2i', 'i2i'],
+    // Proporções aceitas pela KIE (docs.kie.ai/market/kling-4-0/image, 12/12/2026); "auto" fica de fora.
+    aspects: [
+      { value: '9:16', label: '9:16', hint: 'Reels e Stories' }, { value: '3:4', label: '3:4', hint: 'Retrato' },
+      { value: '1:1', label: '1:1', hint: 'Quadrado' }, { value: '16:9', label: '16:9', hint: 'Horizontal' },
+      { value: '2:3', label: '2:3', hint: 'Retrato' }, { value: '3:2', label: '3:2', hint: 'Foto' },
+      { value: '4:3', label: '4:3', hint: 'Clássico' }, { value: '21:9', label: '21:9', hint: 'Cinema' },
+    ],
+    resolutions: [{ value: '2K', label: '2K', hint: 'Entrega' }, { value: '4K', label: '4K', hint: 'Impressão' }, { value: '8K', label: '8K', hint: 'Máxima' }],
+    maxImages: { i2i: 10 },
+    refSyntax: { i2i: '@image_1, @image_2…' },
+    defaults: { aspect: '9:16', resolution: '2K' },
+    // kie.ai/kling-image-4-0 (12/12/2026): 2K US$ 0,0565 · 4K 0,085 · 8K 0,1415 por imagem; cada referência + US$ 0,0025
+    // (conta o máximo, 10, no modo com referência).
+    priceUsd: (c, mode) => (({ '2K': 0.0565, '4K': 0.085, '8K': 0.1415 } as Record<string, number>)[c.resolution || '2K'] ?? 0.1415) + (mode === 'i2i' ? 0.025 : 0),
+  },
+  {
+    id: 'nano-banana-21', kind: 'image', family: 'Google',
     name: 'Nano Banana 2.1',
     tagline: 'A nova versão do Nano Banana 2: mais fiel ao prompt e às referências, pelo mesmo custo baixo.',
     badges: ['Até 4K', 'Até 10 referências'],

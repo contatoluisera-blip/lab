@@ -28,7 +28,8 @@ export type ToolId =
   | 'gen-image'
   | 'gen-video'
   | 'audio'
-  | 'montagem';
+  | 'montagem'
+  | 'chat';
 
 export interface PlanConfig {
   id: PlanId;
@@ -45,7 +46,7 @@ export const PLAN_CONFIGS: Record<PlanId, PlanConfig> = {
     label: 'Start',
     price: 'R$ 67/mês',
     credits: 200,
-    tools: ['diagnosis', 'calculator', 'ideas', 'caption', 'assistant', 'creator-card', 'estudia', 'prompts', 'hub', 'gen-image', 'gen-video', 'audio', 'montagem'],
+    tools: ['diagnosis', 'calculator', 'ideas', 'caption', 'assistant', 'creator-card', 'estudia', 'prompts', 'hub', 'gen-image', 'gen-video', 'audio', 'montagem', 'chat'],
     courses: false,
   },
   pro: {
@@ -53,7 +54,7 @@ export const PLAN_CONFIGS: Record<PlanId, PlanConfig> = {
     label: 'Pro',
     price: 'R$ 117/mês',
     credits: 500,
-    tools: ['diagnosis', 'calculator', 'ideas', 'caption', 'proposal', 'proposal-rewrite', 'assistant', 'clients', 'actions', 'creator-card', 'estudia', 'prompts', 'hub', 'gen-image', 'gen-video', 'audio', 'montagem'],
+    tools: ['diagnosis', 'calculator', 'ideas', 'caption', 'proposal', 'proposal-rewrite', 'assistant', 'clients', 'actions', 'creator-card', 'estudia', 'prompts', 'hub', 'gen-image', 'gen-video', 'audio', 'montagem', 'chat'],
     courses: false,
   },
   elite: {
@@ -183,6 +184,8 @@ export const TOOL_COSTS: Record<ToolId, number> = {
   audio: 8,
   // Montagem: o custo de cada exportação vem dos segundos do vídeo (src/lib/montagem.ts, montagemCost).
   montagem: 20,
+  // Chat com IA: cobra o uso real de cada resposta (tokens), com teto mostrado antes de enviar (src/lib/chat.ts).
+  chat: 1,
 };
 
 /** Gerador de Ideias: 5 créditos até 5 ideias, 10 de 6 a 10 (o custo de IA cresce com a quantidade). */

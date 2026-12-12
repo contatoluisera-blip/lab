@@ -32,6 +32,7 @@ import {
   Scissors,
   Palette,
   AudioLines,
+  Bot,
 } from 'lucide-react';
 
 const MENU_ITEMS = [
@@ -42,6 +43,7 @@ const MENU_ITEMS = [
   { name: 'Gerar Imagem', href: '/dashboard/imagens', icon: ImagePlus },
   { name: 'Gerar Vídeo', href: '/dashboard/videos', icon: Film },
   { name: 'Gerar Áudio', href: '/dashboard/audio', icon: AudioLines },
+  { name: 'Chat com IA', href: '/dashboard/chat', icon: Bot },
   { name: 'Diagnóstico de Perfil', href: '/dashboard/diagnosis', icon: ScanSearch },
   { name: 'Calculadora de Orçamento', href: '/dashboard/calculator', icon: Calculator },
   { name: 'Gerador de Ideias', href: '/dashboard/idea-generator', icon: Lightbulb },

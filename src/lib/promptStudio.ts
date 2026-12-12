@@ -138,11 +138,11 @@ export function genModelFromChoices(mode: PromptMode, choices: Record<string, st
   if (mode === 'v2v') return 'wan-v2v';
   const map: [RegExp, string][] = [
     // Os mais específicos primeiro (versão e variante antes do nome da família).
-    [/kling 4(\.0)? flash/i, 'kling-4-flash'], [/kling 4/i, 'kling-4'], [/kling/i, 'kling-3'], [/veo/i, 'veo-fast'],
+    [/kling image/i, 'kling-image-4'], [/kling 4(\.0)? flash/i, 'kling-4-flash'], [/kling 4/i, 'kling-4'], [/kling/i, 'kling-3'], [/veo/i, 'veo-fast'],
     [/seedance 2\.5 flash/i, 'seedance-25-flash'], [/seedance 2\.5/i, 'seedance-25'], [/seedance/i, 'seedance-fast'],
     [/minimax|h3/i, 'minimax-h3'], [/hailuo/i, 'hailuo-23-std'], [/happyhorse/i, 'happyhorse-11'],
     [/wan 3/i, 'wan-30'], [/wan/i, 'wan-27'], [/grok/i, 'grok-imagine'], [/pixverse/i, 'pixverse-v6'], [/runway/i, 'runway'],
-    [/nano banana pro/i, 'nano-banana-pro'], [/nano banana 2\.1/i, 'nano-banana-21'], [/nano banana/i, 'nano-banana-2'],
+    [/nano banana pro/i, 'nano-banana-pro'], [/nano banana 3/i, 'nano-banana-3'], [/nano banana 2\.1/i, 'nano-banana-21'], [/nano banana/i, 'nano-banana-2'],
     [/seedream 5\.5/i, 'seedream-55'], [/seedream/i, 'seedream-5-pro'],
     [/gpt image 2\.6 flare/i, 'gpt-image-26-flare'], [/gpt image 2\.6/i, 'gpt-image-26'], [/gpt image/i, 'gpt-image-2'],
     [/ideogram/i, 'ideogram-v3'], [/imagen/i, 'imagen4-fast'], [/flux/i, 'flux-3-klein'],

@@ -681,7 +681,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
             )}
             {model.qualities && (
               <div>
-                <p className="text-[11px] text-gray-500 mb-2">Qualidade</p>
+                <p className="text-[11px] text-gray-500 mb-2">{model.qualityLabel || 'Qualidade'}</p>
                 <div className="flex flex-wrap gap-2">
                   {model.qualities.map(q => <Chip key={q.value} active={config.quality === q.value} hint={hintWith(q.hint, costIf({ quality: q.value }))} onClick={() => setConfig({ quality: q.value })}>{q.label}</Chip>)}
                 </div>

@@ -167,6 +167,36 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
         input: { prompt, ...(refs.length ? { input_urls: refs } : {}), aspect_ratio: config.aspect || '9:16', output_format: 'png' },
       };
     }
+    case 'nano-banana-3': {
+      // `background` vem em config.quality (auto | transparent | opaque). Com fundo transparente, PNG.
+      const background = ['transparent', 'opaque'].includes(config.quality || '') ? config.quality! : 'auto';
+      return {
+        model: 'nano-banana-3',
+        input: {
+          prompt,
+          ...(mode === 'i2i' && inputs.imageUrls.length ? { image_input: inputs.imageUrls.slice(0, 14) } : {}),
+          aspect_ratio: config.aspect || '9:16',
+          resolution: config.resolution || '2K',
+          background,
+          output_format: 'png',
+        },
+      };
+    }
+    case 'kling-image-4': {
+      // As referências precisam ser citadas como @image_1, @image_2…; as que faltarem entram no fim do prompt.
+      const refs = mode === 'i2i' ? inputs.imageUrls.slice(0, 10) : [];
+      return {
+        model: 'kling-4-0/image',
+        input: {
+          prompt: citeKling(prompt, refs.map((_, i) => `@image_${i + 1}`)),
+          ...(refs.length ? { image_urls: refs } : {}),
+          mode: 'default',
+          resolution: (config.resolution || '2K').toLowerCase(),
+          aspect_ratio: config.aspect || '9:16',
+          count: 1,
+        },
+      };
+    }
     case 'nano-banana-21':
       return {
         model: 'nano-banana-2-1',
