@@ -145,6 +145,10 @@ async function submit(job: StoredJob) {
     prompt: job.prompt, negativePrompt: job.negativePrompt || undefined, imageUrls, lastFrame: job.inputPaths?.lastFrame, videoUrl, refVideoUrls, title: job.title || undefined,
     music: job.musicOptions || null,
   });
+  // Só no ambiente local: simula a KIE fora do ar para testar a reserva (vai direto à oferta, sem reenvios).
+  if (process.env.NODE_ENV !== 'production' && process.env.GEN_SIMULATE_KIE_DOWN === '1') {
+    return offerFallback(job, 'network', 'KIE fora do ar (simulação local)');
+  }
   const result = await createKieTask(apiKey, payload, callbackUrl(job.id));
   const ref = jobs().doc(job.id);
 
@@ -381,6 +385,8 @@ export function openrouterImageSecret() {
 }
 
 function siteUrl() {
+  // Local (next dev): gera a imagem no próprio servidor, sem a função de segundo plano da Netlify.
+  if (process.env.NODE_ENV !== 'production') return '';
   // Na prévia do Netlify, URL é o site de produção; DEPLOY_PRIME_URL é a própria prévia.
   const base = (process.env.DEPLOY_PRIME_URL || process.env.URL || process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
   return base && !/localhost|127\.0\.0\.1/.test(base) ? base : '';

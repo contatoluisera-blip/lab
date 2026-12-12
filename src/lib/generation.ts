@@ -837,6 +837,8 @@ const FALLBACKS: Record<string, FallbackSpec> = {
   // Imagens
   'nano-banana-2': { orModel: 'google/gemini-3.1-flash-image', costUsd: (c, m, i) => imageOnly(m) ? (geminiTokens[c.resolution || '2K'] ?? 2520) * 6e-5 + i.images * 0.001 : null },
   'nano-banana-21': { orModel: 'google/gemini-nano-banana-2.1', costUsd: (c, m, i) => imageOnly(m) ? (geminiTokens[c.resolution || '2K'] ?? 2520) * 3e-5 + i.images * 0.001 : null },
+  // Nano Banana 3: mesmo preço do 2.1 na OpenRouter; lá não há 8K nem o campo de fundo (transparente/sólido).
+  'nano-banana-3': { orModel: 'google/gemini-nano-banana-3', costUsd: (c, m, i) => imageOnly(m) && c.resolution !== '8K' && (c.quality || 'auto') === 'auto' ? (geminiTokens[c.resolution || '2K'] ?? 2520) * 3e-5 + i.images * 0.001 : null },
   'nano-banana-pro': { orModel: 'google/gemini-3-pro-image', costUsd: (c, m, i) => imageOnly(m) ? (c.resolution === '4K' ? 2000 : 1120) * 1.2e-4 + i.images * 0.002 : null },
   // OpenAI: a OpenRouter cobra a tabela oficial por token, a mesma que a KIE repassa; 15% de folga.
   'gpt-image-2': { orModel: 'openai/gpt-image-2', costUsd: (c, m) => imageOnly(m) ? (getModel('gpt-image-2')!.priceUsd(c, m)) * 1.15 : null },
