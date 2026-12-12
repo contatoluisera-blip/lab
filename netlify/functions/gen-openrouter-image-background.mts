@@ -9,12 +9,13 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
  */
 export default async (req: Request) => {
   const orKey = process.env.OPENROUTER_API_KEY;
-  const site = (process.env.URL || '').replace(/\/$/, '');
-  // Endereços aceitos para devolver o resultado: o site e a própria prévia (DEPLOY_PRIME_URL).
-  const sites = [process.env.URL, process.env.DEPLOY_PRIME_URL, process.env.DEPLOY_URL].filter(Boolean).map(u => String(u).replace(/\/$/, ''));
+  // Endereços aceitos para devolver o resultado: o próprio site que chamou esta função (produção ou prévia)
+  // e, se existirem na execução, as variáveis da Netlify. As de deploy nem sempre chegam às funções.
+  const sites = [new URL(req.url).origin, process.env.URL, process.env.DEPLOY_PRIME_URL, process.env.DEPLOY_URL]
+    .filter(Boolean).map(u => String(u).replace(/\/$/, ''));
   const raw = await req.text();
-  if (!orKey || !site) {
-    console.error('[gen-or-image] faltam OPENROUTER_API_KEY ou URL');
+  if (!orKey) {
+    console.error('[gen-or-image] falta OPENROUTER_API_KEY');
     return;
   }
   const secret = createHash('sha256').update(`gen-or-image:${orKey}`).digest('hex');
