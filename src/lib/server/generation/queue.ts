@@ -42,7 +42,7 @@ const jobs = () => adminDb.collection('gen_jobs') as admin.firestore.CollectionR
 const now = () => new Date().toISOString();
 
 export interface StoredJob extends GenJob {
-  inputPaths: { images: string[]; video?: string | null; lastFrame?: boolean; /** Vídeos de referência (r2v). */ refVideos?: string[] };
+  inputPaths: { images: string[]; video?: string | null; lastFrame?: boolean; /** Vídeos de referência (r2v). */ refVideos?: string[]; /** Áudios de referência (r2v). */ refAudios?: string[]; /** Áudio de fala (avatar). */ audio?: string | null };
   negativePrompt?: string | null;
   kieTaskId?: string | null;
   expectedKieCredits: number;
@@ -132,17 +132,21 @@ async function submit(job: StoredJob) {
   let imageUrls: string[] = [];
   let videoUrl: string | undefined;
   let refVideoUrls: string[] = [];
+  let refAudioUrls: string[] = [];
+  let audioUrl: string | undefined;
   try {
     imageUrls = await Promise.all((job.inputPaths?.images || []).map(signedRead));
     if (job.inputPaths?.video) videoUrl = await signedRead(job.inputPaths.video);
     refVideoUrls = await Promise.all((job.inputPaths?.refVideos || []).map(signedRead));
+    refAudioUrls = await Promise.all((job.inputPaths?.refAudios || []).map(signedRead));
+    if (job.inputPaths?.audio) audioUrl = await signedRead(job.inputPaths.audio);
   } catch (e: any) {
     console.error('[gen] falha ao assinar entradas', job.id, e?.message);
     return failJob(job.id, 'Não foi possível ler os arquivos enviados. Seu crédito foi devolvido; envie de novo.');
   }
 
   const payload = buildKiePayload(job.modelId, job.mode as GenMode, job.config as GenConfig, {
-    prompt: job.prompt, negativePrompt: job.negativePrompt || undefined, imageUrls, lastFrame: job.inputPaths?.lastFrame, videoUrl, refVideoUrls, title: job.title || undefined,
+    prompt: job.prompt, negativePrompt: job.negativePrompt || undefined, imageUrls, lastFrame: job.inputPaths?.lastFrame, videoUrl, refVideoUrls, refAudioUrls, audioUrl, title: job.title || undefined,
     music: job.musicOptions || null,
   });
   // Só no ambiente local: simula a KIE fora do ar para testar a reserva (vai direto à oferta, sem reenvios).
@@ -334,7 +338,7 @@ const promptOf = (job: StoredJob) =>
 
 /** Por que a reserva não serve para este pedido ('' = serve). */
 function fallbackBlocker(job: StoredJob) {
-  if (job.inputPaths?.refVideos?.length || job.inputPaths?.video) return 'video_input';
+  if (job.inputPaths?.refVideos?.length || job.inputPaths?.refAudios?.length || job.inputPaths?.audio || job.inputPaths?.video) return 'video_input';
   const spec = getModel(job.modelId)?.fallback;
   if (!spec) return 'no_fallback';
   if (job.mode === 'i2v') {

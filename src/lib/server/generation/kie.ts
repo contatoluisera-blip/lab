@@ -20,6 +20,10 @@ export interface KieInputs {
   videoUrl?: string;
   /** Referências → vídeo: vídeos de referência, na ordem (Video1 / @video_1…). */
   refVideoUrls?: string[];
+  /** Referências → vídeo: áudios de referência, na ordem (Audio1, Audio2…). */
+  refAudioUrls?: string[];
+  /** Avatar falante: o áudio de fala (Kling AI Avatar). */
+  audioUrl?: string;
   /** Título da trilha (Suno). */
   title?: string;
   /** Parâmetros do Suno (Gerar Áudio). Sem eles: instrumental no V6. */
@@ -55,7 +59,9 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
     : inputs.prompt.slice(0, 2500);
   const f = mode === 'i2v' ? framesOf(inputs) : { first: undefined, middle: [] as string[], last: undefined };
   const firstLast = [f.first, f.last].filter(Boolean) as string[];
-  const refVideos = mode === 'r2v' ? (inputs.refVideoUrls || []).slice(0, 3) : [];
+  // O limite de cada modelo é conferido na criação do pedido (refVideos.max no catálogo); aqui só o teto geral.
+  const refVideos = mode === 'r2v' ? (inputs.refVideoUrls || []).slice(0, 10) : [];
+  const refAudios = mode === 'r2v' ? (inputs.refAudioUrls || []).slice(0, 10) : [];
   const videoTags = refVideos.map((_, i) => `@video_${i + 1}`);
 
   switch (modelId) {
@@ -272,6 +278,37 @@ export function buildKiePayload(modelId: string, mode: GenMode, config: GenConfi
           aspect_ratio: first ? 'adaptive' : config.aspect || '9:16',
           duration: [5, 10, 15, 30].includes(config.duration || 0) ? config.duration : 5,
           audio: config.audio !== false,
+        },
+      };
+    }
+    case 'kling-avatar-std':
+    case 'kling-avatar-pro':
+      // docs.kie.ai/market/kling/ai-avatar-standard e -pro: foto, áudio de fala e prompt (obrigatório, até 5.000 caracteres).
+      return {
+        model: modelId === 'kling-avatar-pro' ? 'kling/ai-avatar-pro' : 'kling/ai-avatar-standard',
+        input: { image_url: inputs.imageUrls[0], audio_url: inputs.audioUrl, prompt },
+      };
+    case 'happywan':
+    case 'happywan-prime': {
+      // docs.kie.ai/market/happywan/video: frames (primeiro e/ou último) não andam com referências.
+      const { first, last } = f;
+      const refs = mode === 'r2v' ? inputs.imageUrls.slice(0, 50) : [];
+      const hasRefs = refs.length + refVideos.length + refAudios.length > 0;
+      return {
+        model: modelId === 'happywan-prime' ? 'happywan/video-prime' : 'happywan/video',
+        input: {
+          prompt,
+          ...(first ? { first_frame_url: first } : {}),
+          ...(last ? { last_frame_url: last } : {}),
+          ...(refs.length ? { reference_image_urls: refs } : {}),
+          ...(refVideos.length ? { reference_video_urls: refVideos } : {}),
+          ...(refAudios.length ? { reference_audio_urls: refAudios } : {}),
+          ...(hasRefs ? { reference_task_type: 'reference' } : {}),
+          resolution: ['480P', '720P', '1080P'].includes(config.resolution || '') ? config.resolution : '1080P',
+          aspect_ratio: first || last ? 'adaptive' : config.aspect || '9:16',
+          duration: Math.min(45, Math.max(2, Math.round(config.duration || 5))),
+          audio: config.audio !== false,
+          output_format: 'mp4',
         },
       };
     }

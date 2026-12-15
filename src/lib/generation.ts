@@ -7,7 +7,8 @@
 
 export type GenKind = 'image' | 'video' | 'audio';
 /** r2v: vídeo guiado por imagens de referência (personagem, produto, cenário), sem frame inicial. */
-export type GenMode = 't2i' | 'i2i' | 't2v' | 'i2v' | 'r2v' | 'v2v' | 't2a';
+/** avatar: uma foto e um áudio de fala viram um vídeo com sincronia labial (Kling AI Avatar). */
+export type GenMode = 't2i' | 'i2i' | 't2v' | 'i2v' | 'r2v' | 'v2v' | 't2a' | 'avatar';
 
 /** Versão dos termos de uso da geração. Mudou o texto? Suba a versão: todos aceitam de novo. */
 export const GEN_TERMS_VERSION = '2026-11-04';
@@ -43,6 +44,17 @@ export interface GenConfig {
    * A KIE cobra esses segundos; o servidor mede os arquivos e grava o valor medido.
    */
   refSeconds?: number;
+  /**
+   * Avatar falante: segundos do áudio de fala (arredondados para cima). O vídeo dura o mesmo que o áudio e a KIE
+   * cobra por segundo; o servidor mede o arquivo e grava o valor medido.
+   */
+  audioSeconds?: number;
+}
+
+/** Áudio de fala do modo avatar (Kling AI Avatar 2.0). */
+export interface AvatarAudioSpec {
+  maxSeconds: number;
+  maxBytes: number;
 }
 
 /** Vídeos de referência aceitos no modo r2v (limites de cada modelo em docs.kie.ai, conferidos em 03/12/2026). */
@@ -61,8 +73,21 @@ export interface RefVideoSpec {
   maxPixels?: number;
   /** Como o prompt cita os vídeos. */
   syntax?: string;
+  /** Tamanho máximo de cada vídeo (padrão: GEN_LIMITS.refVideoMaxBytes). */
+  maxBytes?: number;
   /** Preço em dólar com vídeo de referência (a KIE tem tabela própria e soma os segundos de entrada). */
   priceUsd: (c: GenConfig, refSeconds: number) => number;
+}
+
+/** Áudios de referência aceitos no modo r2v (HappyWan: voz, música ou som para o vídeo seguir). */
+export interface RefAudioSpec {
+  max: number;
+  minSeconds: number;
+  maxSeconds: number;
+  maxTotalSeconds: number;
+  maxBytes: number;
+  /** Como o prompt cita os áudios. */
+  syntax?: string;
 }
 
 /** Arredondamento dos segundos de cada vídeo de referência (igual na tela e no servidor). */
@@ -105,6 +130,10 @@ export interface GenModel {
   refSyntax?: Partial<Record<GenMode, string>>;
   /** Aceita vídeos de referência no modo r2v. */
   refVideos?: RefVideoSpec;
+  /** Aceita áudios de referência no modo r2v. Os segundos de áudio não entram no preço. */
+  refAudios?: RefAudioSpec;
+  /** Modo avatar: o áudio de fala aceito (o preço vem dos segundos dele, em `audioSeconds`). */
+  avatarAudio?: AvatarAudioSpec;
   /** Reserva na OpenRouter quando a KIE cai (o mesmo modelo, preço próprio). Sem o campo: não há reserva. */
   fallback?: FallbackSpec;
   defaults: GenConfig;
@@ -268,6 +297,22 @@ const DUR_5_15: GenOption<number>[] = [...DUR_5_10, { value: 15, label: '15 s' }
 const SEEDANCE_PIXELS = { minPixels: 409_600, maxPixels: 927_408 };
 /** Seedance 2.5 aceita de 4 a 30 s; estas são as durações oferecidas. */
 const SEEDANCE25_DURS: GenOption<number>[] = [4, 5, 6, 8, 10, 12, 15].map(v => ({ value: v, label: `${v} s` }));
+/**
+ * HappyWan (docs.kie.ai/market/happywan/video, 15/12/2026). A KIE aceita de 2 a 45 s; a duração "automática" (-1)
+ * fica de fora porque o preço só seria conhecido depois. Proporção "adaptive" é usada sozinha no modo com frame.
+ */
+const HAPPYWAN_DURS: GenOption<number>[] = [3, 5, 8, 10, 12, 15, 20, 30, 45].map(v => ({ value: v, label: `${v} s` }));
+const HAPPYWAN_ASPECTS: GenOption[] = [...VIDEO_ASPECTS, { value: '3:4', label: '3:4', hint: 'Retrato' }, { value: '4:3', label: '4:3', hint: 'Clássico' }, { value: '21:9', label: '21:9', hint: 'Cinema' }];
+/** Vídeos: até 10, MP4/MOV de 2 a 45 s e até 100 MB cada, somando até 45 s; entrada + saída até 90 s. */
+const HAPPYWAN_REF_VIDEOS = { max: 10, minSeconds: 2, maxSeconds: 45, maxTotalSeconds: 45, maxCombinedSeconds: 90, maxBytes: 100 * 1024 * 1024, syntax: 'Video1, Video2…' };
+/** Áudios: até 10, MP3/WAV de 2 a 45 s e até 15 MB cada, somando até 45 s. */
+/**
+ * Kling AI Avatar 2.0 (docs.kie.ai/market/kling/ai-avatar-standard e -pro, 15/12/2026): uma foto JPG/PNG até 10 MB e um
+ * áudio de até 5 min e 100 MB. A KIE aceita MP3, WAV, AAC, MP4 e OGG; a plataforma aceita MP3, WAV e M4A, cuja
+ * duração o servidor consegue medir para cobrar (o preço é por segundo de áudio).
+ */
+const KLING_AVATAR_AUDIO: AvatarAudioSpec = { maxSeconds: 300, maxBytes: 100 * 1024 * 1024 };
+const HAPPYWAN_REF_AUDIOS: RefAudioSpec = { max: 10, minSeconds: 2, maxSeconds: 45, maxTotalSeconds: 45, maxBytes: 15 * 1024 * 1024, syntax: 'Audio1, Audio2…' };
 
 /** GPT Image 2.6 (Flare e Sunburst): formatos aceitos e níveis de qualidade da KIE. */
 const GPT26_ASPECTS: GenOption[] = IMAGE_ASPECTS.concat([{ value: '4:3', label: '4:3', hint: 'Clássico' }, { value: '2:3', label: '2:3', hint: 'Retrato' }]);
@@ -657,6 +702,76 @@ const EXTRA_MODELS: GenModel[] = [
       + (mode === 'r2v' ? 0.18 : mode === 'i2v' ? 0.04 : 0),
   },
   {
+    id: 'kling-avatar-std', kind: 'video', family: 'Kling', highlight: 'Novo',
+    name: 'Kling AI Avatar 2.0',
+    tagline: 'Uma foto e um áudio de fala viram um vídeo falando, com a boca sincronizada. Em 720p, até 5 minutos.',
+    badges: ['Sincronia labial', '720p', 'Até 5 min'],
+    modes: ['avatar'],
+    maxImages: { avatar: 1 },
+    avatarAudio: KLING_AVATAR_AUDIO,
+    defaults: {},
+    // kie.ai/kling-ai-avatar (15/12/2026): US$ 0,0505 por segundo em 720p (Standard). O vídeo dura o mesmo que o áudio.
+    priceUsd: (c) => 0.0505 * Math.max(1, c.audioSeconds || 1),
+  },
+  {
+    id: 'kling-avatar-pro', kind: 'video', family: 'Kling',
+    name: 'Kling AI Avatar 2.0 Pro',
+    tagline: 'O avatar falante em 1080p: mais detalhe no rosto e nas mãos, até 5 minutos.',
+    badges: ['Sincronia labial', '1080p', 'Até 5 min'],
+    modes: ['avatar'],
+    maxImages: { avatar: 1 },
+    avatarAudio: KLING_AVATAR_AUDIO,
+    defaults: {},
+    // kie.ai/kling-ai-avatar (15/12/2026): US$ 0,101 por segundo em 1080p (Pro).
+    priceUsd: (c) => 0.101 * Math.max(1, c.audioSeconds || 1),
+  },
+  {
+    id: 'happywan', kind: 'video', family: 'Alibaba', highlight: 'Novo',
+    name: 'HappyWan',
+    tagline: 'Texto, primeiro e último frame ou referências de imagem, vídeo e áudio, com cenas de até 45 s e som.',
+    badges: ['Áudio opcional', 'Até 45 s', 'Imagem, vídeo e áudio de referência'],
+    modes: ['t2v', 'i2v', 'r2v'],
+    aspects: HAPPYWAN_ASPECTS,
+    resolutions: [{ value: '480P', label: '480p', hint: 'Rascunho' }, { value: '720P', label: '720p', hint: 'Teste' }, { value: '1080P', label: '1080p', hint: 'Entrega' }],
+    durations: HAPPYWAN_DURS,
+    audioToggle: true,
+    // Limites da KIE (docs.kie.ai/market/happywan/video, 15/12/2026): até 50 imagens de referência; no frame, primeiro e último.
+    maxImages: { i2v: 2, r2v: 50 },
+    refSyntax: { r2v: 'Image1, Image2…' },
+    refVideos: {
+      ...HAPPYWAN_REF_VIDEOS,
+      // A entrada é cobrada pelo mesmo preço da saída (kie.ai/happywan).
+      priceUsd: (c, ref) => perSec({ '480P': 0.05, '720P': 0.10, '1080P': 0.20 }, c.resolution, '1080P', (c.duration || 5) + ref),
+    },
+    refAudios: HAPPYWAN_REF_AUDIOS,
+    defaults: { aspect: '9:16', resolution: '1080P', duration: 5, audio: true },
+    // kie.ai/happywan (15/12/2026): US$ 0,05/s em 480P, 0,10 em 720P, 0,20 em 1080P; com ou sem áudio, o mesmo preço.
+    priceUsd: (c) => perSec({ '480P': 0.05, '720P': 0.10, '1080P': 0.20 }, c.resolution, '1080P', c.duration || 5),
+  },
+  {
+    id: 'happywan-prime', kind: 'video', family: 'Alibaba',
+    name: 'HappyWan Prime',
+    tagline: 'A versão de maior qualidade do HappyWan, com as mesmas referências de imagem, vídeo e áudio.',
+    badges: ['Maior qualidade', 'Até 45 s', 'Imagem, vídeo e áudio de referência'],
+    modes: ['t2v', 'i2v', 'r2v'],
+    aspects: HAPPYWAN_ASPECTS,
+    resolutions: [{ value: '480P', label: '480p', hint: 'Rascunho' }, { value: '720P', label: '720p', hint: 'Teste' }, { value: '1080P', label: '1080p', hint: 'Entrega' }],
+    durations: HAPPYWAN_DURS,
+    audioToggle: true,
+    maxImages: { i2v: 2, r2v: 50 },
+    refSyntax: { r2v: 'Image1, Image2…' },
+    refVideos: {
+      ...HAPPYWAN_REF_VIDEOS,
+      // Saída e vídeo de entrada têm tabelas próprias (kie.ai/happywan).
+      priceUsd: (c, ref) => perSec({ '480P': 0.068, '720P': 0.14, '1080P': 0.28 }, c.resolution, '1080P', c.duration || 5)
+        + perSec({ '480P': 0.0408, '720P': 0.084, '1080P': 0.168 }, c.resolution, '1080P', ref),
+    },
+    refAudios: HAPPYWAN_REF_AUDIOS,
+    defaults: { aspect: '9:16', resolution: '1080P', duration: 5, audio: true },
+    // kie.ai/happywan (15/12/2026): US$ 0,068/s em 480P, 0,14 em 720P, 0,28 em 1080P.
+    priceUsd: (c) => perSec({ '480P': 0.068, '720P': 0.14, '1080P': 0.28 }, c.resolution, '1080P', c.duration || 5),
+  },
+  {
     id: 'happyhorse-11', kind: 'video', family: 'Alibaba',
     name: 'HappyHorse 1.1',
     tagline: 'Vídeo da Alibaba com movimento natural, em 1080p, a partir de texto, imagem ou referências.',
@@ -898,6 +1013,7 @@ export const GEN_MODES: Record<GenKind, { id: GenMode; label: string; descriptio
     { id: 'r2v', label: 'Referências → vídeo', description: 'Imagens de personagem, produto ou cenário guiam o vídeo, sem fixar o primeiro quadro.' },
     { id: 't2v', label: 'Texto → vídeo', description: 'A cena nasce só do prompt.' },
     { id: 'v2v', label: 'Vídeo → vídeo', description: 'Transforme um vídeo mantendo o movimento.' },
+    { id: 'avatar', label: 'Avatar falante', description: 'Uma foto e um áudio de fala viram um vídeo com a boca sincronizada.' },
   ],
   audio: [
     { id: 't2a', label: 'Trilha', description: 'Música instrumental a partir do clima e do estilo.' },
@@ -924,8 +1040,8 @@ export function maxImagesFor(model: GenModel, mode: GenMode, config: GenConfig =
   return by === undefined ? base : Math.min(base, by);
 }
 
-/** Maior limite de imagens entre todos os modelos (o servidor nunca lê mais que isto). */
-export const MAX_INPUT_IMAGES = 16;
+/** Maior limite de imagens entre todos os modelos (o servidor nunca lê mais que isto; HappyWan aceita 50). */
+export const MAX_INPUT_IMAGES = 50;
 
 /** Opções do modelo neste modo (alguns modos restringem resolução ou proporção). */
 export function optionsFor(model: GenModel, mode?: GenMode) {
@@ -947,6 +1063,8 @@ export function normalizeConfig(model: GenModel, raw: GenConfig = {}, mode?: Gen
     audio: model.audioToggle ? Boolean(raw.audio ?? model.defaults.audio) : model.nativeAudio ? true : undefined,
     refSeconds: mode === 'r2v' && model.refVideos && Number(raw.refSeconds) > 0
       ? Math.min(Math.round(Number(raw.refSeconds)), model.refVideos.maxTotalSeconds) : undefined,
+    audioSeconds: mode === 'avatar' && model.avatarAudio && Number(raw.audioSeconds) > 0
+      ? Math.min(Math.ceil(Number(raw.audioSeconds) - 0.05), model.avatarAudio.maxSeconds) : undefined,
   };
   if (model.constrain) Object.assign(config, model.constrain(config));
   // Só as opções que o modelo tem (o Firestore não aceita campos vazios).

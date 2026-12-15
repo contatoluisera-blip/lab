@@ -22,7 +22,7 @@ import {
   getModel, maxImagesFor, modelsFor, normalizeConfig, optionsFor, quote, refVideoSeconds,
 } from '@/lib/generation';
 import { PROMPT_MODES, PromptMode } from '@/lib/promptStudio';
-import { AspectGlyph, Chip, ImageSlot, InputSlotState, ModelCard, RefVideoList, StepHeader, VideoSlot } from './parts';
+import { AspectGlyph, Chip, ImageSlot, InputSlotState, ModelCard, RefAudioList, RefVideoList, StepHeader, VideoSlot } from './parts';
 import { planMultiPick, skippedNotice } from '@/lib/client/multiPick';
 import { Viewfinder } from './Viewfinder';
 import { TermsModal } from './TermsModal';
@@ -98,6 +98,33 @@ const VIDEO_REF_MODELS = (() => {
 const videoDuration = async (file: File) => (await videoInfo(file)).duration;
 
 type RefVideo = { file: File; preview: string; duration: number; width: number; height: number };
+type RefAudio = { file: File; name: string; preview: string; duration: number };
+
+/** Modelos que aceitam áudio de referência, para a dica na tela. */
+const AUDIO_REF_MODELS = modelsFor('video', 'r2v').filter(m => m.refAudios).map(m => m.name).join(' ou ');
+
+/** Duração de um áudio lida pelo navegador. */
+async function audioDuration(file: File): Promise<number> {
+  const url = URL.createObjectURL(file);
+  try {
+    const a = document.createElement('audio');
+    a.preload = 'metadata';
+    a.src = url;
+    await new Promise<void>((resolve, reject) => { a.onloadedmetadata = () => resolve(); a.onerror = () => reject(new Error('audio')); });
+    return a.duration || 0;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+/** MP3 ou WAV, pelo tipo ou, se o navegador não informar, pela extensão. */
+const audioType = (file: File) => {
+  const t = file.type.toLowerCase();
+  if (/^audio\/(mpeg|mp3)$/.test(t) || (!t && /\.mp3$/i.test(file.name))) return 'audio/mpeg';
+  if (/^audio\/(wav|x-wav|wave|vnd\.wave)$/.test(t) || (!t && /\.wav$/i.test(file.name))) return 'audio/wav';
+  if (/^audio\/(mp4|x-m4a|m4a)$/.test(t) || /\.m4a$/i.test(file.name)) return 'audio/mp4';
+  return '';
+};
+const audioExt = (type: string) => (type === 'audio/wav' ? 'wav' : type === 'audio/mp4' ? 'm4a' : 'mp3');
 
 /** O que impede este vídeo de servir de referência no modelo ('' = serve). */
 function refVideoProblem(v: { duration: number; width: number; height: number }, spec: NonNullable<ReturnType<typeof getModel>>['refVideos']) {
@@ -149,9 +176,17 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
   const [refVideos, setRefVideos] = useState<RefVideo[]>([]);
   const refSpec = mode === 'r2v' ? model.refVideos : undefined;
   const sentRefVideos = refSpec ? refVideos : [];
+  /** Áudios de referência (HappyWan). Também ficam guardados ao trocar de modelo. */
+  const [refAudios, setRefAudios] = useState<RefAudio[]>([]);
+  const audioSpec = mode === 'r2v' ? model.refAudios : undefined;
+  const sentRefAudios = audioSpec ? refAudios : [];
+  /** Avatar falante: o áudio de fala (o vídeo dura o mesmo que ele). */
+  const [avatarAudio, setAvatarAudio] = useState<RefAudio | null>(null);
+  const avatarSpec = mode === 'avatar' ? model.avatarAudio : undefined;
   const config = normalizeConfig(model, {
     ...(configs[model.id] || model.defaults),
     refSeconds: sentRefVideos.length ? refVideoSeconds(sentRefVideos.map(v => v.duration)) : undefined,
+    audioSeconds: mode === 'avatar' && avatarAudio ? avatarAudio.duration : undefined,
   }, mode);
   const setConfig = (patch: GenConfig) => setConfigs(prev => ({ ...prev, [model.id]: { ...config, ...patch } }));
   const price = quote(model, config, mode);
@@ -165,7 +200,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
   const [source, setSource] = useState<{ id?: string | null; label: string } | null>(null);
   const [slots, setSlots] = useState<(InputSlotState | null)[]>([]);
   const [video, setVideo] = useState<{ file: File; preview: string; duration: number } | null>(null);
-  const [busy, setBusy] = useState<number | 'video' | 'refVideo' | null>(null);
+  const [busy, setBusy] = useState<number | 'video' | 'refVideo' | 'refAudio' | 'avatarAudio' | null>(null);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -206,11 +241,12 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     if (mode === 'i2i') {
       return Array.from({ length: maxInputs }, (_, i) => ({ label: i === 0 ? 'Imagem base' : `Referência ${i + 1}`, required: i === 0 }));
     }
+    if (mode === 'avatar') return [{ label: 'Foto do rosto', required: true }];
     if (mode === 'r2v') {
-      return Array.from({ length: maxInputs }, (_, i) => ({ label: `Referência ${i + 1}`, required: i === 0 && !sentRefVideos.length }));
+      return Array.from({ length: maxInputs }, (_, i) => ({ label: `Referência ${i + 1}`, required: i === 0 && !sentRefVideos.length && !sentRefAudios.length }));
     }
     return [];
-  }, [mode, maxInputs, sentRefVideos.length]);
+  }, [mode, maxInputs, sentRefVideos.length, sentRefAudios.length]);
   // Os espaços aparecem conforme a pessoa preenche (frame inicial e final sempre à vista).
   const filledCount = slots.slice(0, slotDefs.length).filter(Boolean).length;
   const visibleSlots = mode === 'i2v'
@@ -225,6 +261,8 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     setSlots([]);
     if (m !== 'v2v' && video) { URL.revokeObjectURL(video.preview); setVideo(null); }
     if (m !== 'r2v' && refVideos.length) { refVideos.forEach(v => URL.revokeObjectURL(v.preview)); setRefVideos([]); }
+    if (m !== 'r2v' && refAudios.length) { refAudios.forEach(a => URL.revokeObjectURL(a.preview)); setRefAudios([]); }
+    if (m !== 'avatar' && avatarAudio) { URL.revokeObjectURL(avatarAudio.preview); setAvatarAudio(null); }
     const first = modelsFor(kind, m)[0];
     if (first && !first.modes.includes(m)) setModelId(first.id);
     if (!modelsFor(kind, m).some(x => x.id === modelId)) setModelId(first.id);
@@ -356,7 +394,8 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     try {
       for (const file of files.slice(0, Math.max(0, room))) {
         if (!/^video\/(mp4|quicktime)$/.test(file.type)) { notes.push(`${file.name}: envie em MP4 ou MOV.`); continue; }
-        if (file.size > GEN_LIMITS.refVideoMaxBytes) { notes.push(`${file.name}: passa de ${GEN_LIMITS.refVideoMaxBytes / 1024 / 1024} MB. Exporte um trecho menor ou em 720p.`); continue; }
+        const maxBytes = refSpec.maxBytes || GEN_LIMITS.refVideoMaxBytes;
+        if (file.size > maxBytes) { notes.push(`${file.name}: passa de ${maxBytes / 1024 / 1024} MB. Exporte um trecho menor ou em 720p.`); continue; }
         try {
           const info = await videoInfo(file);
           const problem = refVideoProblem(info, refSpec);
@@ -375,6 +414,60 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     }
   };
 
+  const pickRefAudios = async (files: File[]) => {
+    if (!audioSpec || !files.length) return;
+    const notes: string[] = [];
+    const room = audioSpec.max - refAudios.length;
+    if (files.length > room) notes.push(`Este modelo aceita até ${audioSpec.max} áudios de referência. ${files.length - room === 1 ? 'Um ficou' : `${files.length - room} ficaram`} de fora.`);
+    setBusy('refAudio');
+    const added: RefAudio[] = [];
+    try {
+      for (const file of files.slice(0, Math.max(0, room))) {
+        if (!audioType(file) || audioType(file) === 'audio/mp4') { notes.push(`${file.name}: envie em MP3 ou WAV.`); continue; }
+        if (file.size > audioSpec.maxBytes) { notes.push(`${file.name}: passa de ${audioSpec.maxBytes / 1024 / 1024} MB.`); continue; }
+        try {
+          const duration = await audioDuration(file);
+          if (duration < audioSpec.minSeconds - 0.1) { notes.push(`${file.name}: tem ${duration.toFixed(1)} s e precisa de pelo menos ${audioSpec.minSeconds} s.`); continue; }
+          if (duration > audioSpec.maxSeconds + 0.3) { notes.push(`${file.name}: tem ${duration.toFixed(1)} s. Corte um trecho de até ${audioSpec.maxSeconds} s.`); continue; }
+          added.push({ file, name: file.name, preview: URL.createObjectURL(file), duration });
+        } catch {
+          notes.push(`${file.name}: não foi possível ler este áudio. Use MP3 ou WAV.`);
+        }
+      }
+      const total = [...refAudios, ...added].reduce((t, a) => t + a.duration, 0);
+      if (total > audioSpec.maxTotalSeconds + 0.3) notes.push(`Os áudios somam ${total.toFixed(1)} s e este modelo aceita até ${audioSpec.maxTotalSeconds} s no total. Tire um áudio ou use trechos mais curtos.`);
+      if (added.length) setRefAudios(prev => [...prev, ...added]);
+      setError(notes.join(' '));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pickAvatarAudio = async (files: File[]) => {
+    const file = files[0];
+    if (!avatarSpec || !file) return;
+    setError('');
+    if (!audioType(file)) { setError(`${file.name}: envie em MP3, WAV ou M4A.`); return; }
+    if (file.size > avatarSpec.maxBytes) { setError(`${file.name}: passa de ${avatarSpec.maxBytes / 1024 / 1024} MB.`); return; }
+    setBusy('avatarAudio');
+    try {
+      const duration = await audioDuration(file);
+      if (duration > avatarSpec.maxSeconds + 0.5) { setError(`${file.name}: tem ${Math.round(duration)} s. O avatar vai até ${avatarSpec.maxSeconds / 60} minutos; corte o áudio.`); return; }
+      if (avatarAudio) URL.revokeObjectURL(avatarAudio.preview);
+      setAvatarAudio({ file, name: file.name, preview: URL.createObjectURL(file), duration });
+    } catch {
+      setError(`${file.name}: não foi possível ler este áudio. Use MP3, WAV ou M4A.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeRefAudio = (index: number) => setRefAudios(prev => {
+    const a = prev[index];
+    if (a) URL.revokeObjectURL(a.preview);
+    return prev.filter((_, i) => i !== index);
+  });
+
   const removeRefVideo = (index: number) => setRefVideos(prev => {
     const v = prev[index];
     if (v) URL.revokeObjectURL(v.preview);
@@ -390,6 +483,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     const missing = slotDefs.find((d, i) => d.required && !slots[i]);
     if (missing) { setError(`Envie a imagem: ${missing.label.toLowerCase()}.`); return; }
     if (mode === 'v2v' && !video) { setError('Envie o vídeo que será transformado.'); return; }
+    if (mode === 'avatar' && !avatarAudio) { setError('Envie o áudio de fala do avatar.'); return; }
     if (refSpec && sentRefVideos.length) {
       if (sentRefVideos.length > refSpec.max) { setError(`Este modelo aceita até ${refSpec.max} vídeos de referência. Tire ${sentRefVideos.length - refSpec.max}.`); return; }
       const problem = sentRefVideos.map(v => refVideoProblem(v, refSpec)).find(Boolean);
@@ -399,6 +493,11 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
       if (refSpec.maxCombinedSeconds && total + (config.duration || 0) > refSpec.maxCombinedSeconds) {
         setError(`Neste modelo os vídeos de referência mais a duração do vídeo vão até ${refSpec.maxCombinedSeconds} s. Escolha uma duração menor.`); return;
       }
+    }
+    if (audioSpec && sentRefAudios.length) {
+      if (sentRefAudios.length > audioSpec.max) { setError(`Este modelo aceita até ${audioSpec.max} áudios de referência. Tire ${sentRefAudios.length - audioSpec.max}.`); return; }
+      const total = sentRefAudios.reduce((t, a) => t + a.duration, 0);
+      if (total > audioSpec.maxTotalSeconds + 0.3) { setError(`Os áudios somam ${total.toFixed(1)} s e este modelo aceita até ${audioSpec.maxTotalSeconds} s no total.`); return; }
     }
     const check = canUseTool(copy.tool, price.credits);
     if (!check.ok) { setError(check.message || 'Não foi possível gerar agora.'); return; }
@@ -432,13 +531,26 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
         await uploadBytes(storageRef(storage, path), v.file, { contentType: v.file.type });
         refVideoPaths.push(path);
       }
+      let avatarAudioPath: string | undefined;
+      if (mode === 'avatar' && avatarAudio) {
+        const type = audioType(avatarAudio.file);
+        avatarAudioPath = `gen-inputs/${user.uid}/${stamp}-avatar-audio.${audioExt(type)}`;
+        await uploadBytes(storageRef(storage, avatarAudioPath), avatarAudio.file, { contentType: type });
+      }
+      const refAudioPaths: string[] = [];
+      for (const [i, a] of sentRefAudios.entries()) {
+        const type = audioType(a.file);
+        const path = `gen-inputs/${user.uid}/${stamp}-ref-audio-${i}.${audioExt(type)}`;
+        await uploadBytes(storageRef(storage, path), a.file, { contentType: type });
+        refAudioPaths.push(path);
+      }
 
       // Prompt trazido da cena ou do Gerador que passou do limite: o Claude enxuga antes de enviar.
       const finalPrompt = await ensurePromptFits(prompt.trim(), negative.trim());
       if (finalPrompt !== prompt.trim()) setPrompt(finalPrompt);
       const res = await callTool<{ id: string; position: number | null }>('/api/gen/create', {
         kind, mode, modelId: model.id, config, prompt: finalPrompt, negativePrompt: negative.trim(),
-        inputs: { images, video: videoPath, ...(refVideoPaths.length ? { refVideos: refVideoPaths } : {}), ...(mode === 'i2v' ? { lastFrame: !!filled[1] } : {}) }, promptId: source?.id || null,
+        inputs: { images, video: videoPath, ...(refVideoPaths.length ? { refVideos: refVideoPaths } : {}), ...(refAudioPaths.length ? { refAudios: refAudioPaths } : {}), ...(avatarAudioPath ? { audio: avatarAudioPath } : {}), ...(mode === 'i2v' ? { lastFrame: !!filled[1] } : {}) }, promptId: source?.id || null,
         projectId: sceneCtx?.project.id || null, sceneId: sceneCtx?.scene?.id || null,
       });
       setSelectedId(res.data.id);
@@ -460,7 +572,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
     } finally {
       setSubmitting(false);
     }
-  }, [user, userProfile, prompt, negative, slots, slotDefs, mode, video, refSpec, sentRefVideos, canUseTool, copy.tool, price.credits, kind, model.id, config, source, refreshProfile, sceneCtx]);
+  }, [user, userProfile, prompt, negative, slots, slotDefs, mode, video, refSpec, sentRefVideos, audioSpec, sentRefAudios, avatarAudio, canUseTool, copy.tool, price.credits, kind, model.id, config, source, refreshProfile, sceneCtx]);
 
   /** Resposta à oferta da reserva: aceitou, cobra a diferença; recusou, o crédito volta. */
   const answerFallback = async (job: GenJob, accept: boolean) => {
@@ -589,7 +701,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
           {/* 2. Entradas */}
           {(slotDefs.length > 0 || mode === 'v2v') && (
             <div>
-              <StepHeader n={2} title={mode === 'v2v' ? 'Vídeo de entrada' : mode === 'i2v' ? 'Frames' : mode === 'r2v' ? 'Referências' : 'Imagens'} />
+              <StepHeader n={2} title={mode === 'v2v' ? 'Vídeo de entrada' : mode === 'i2v' ? 'Frames' : mode === 'r2v' ? 'Referências' : mode === 'avatar' ? 'Foto e áudio' : 'Imagens'} />
               {mode === 'v2v' ? (
                 <VideoSlot value={video} busy={busy === 'video'} onPick={pickVideo}
                   onClear={() => { if (video) URL.revokeObjectURL(video.preview); setVideo(null); }}
@@ -623,7 +735,7 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Vídeos de referência <span className="normal-case tracking-normal text-gray-600">(opcional)</span></p>
                   <RefVideoList items={refVideos} max={refSpec.max} busy={busy === 'refVideo'} onPick={pickRefVideos} onRemove={removeRefVideo}
-                    note={`MP4 ou MOV · ${refSpec.minSeconds} a ${refSpec.maxSeconds} s${refSpec.maxPixels ? ' · até 720p' : ''}`} />
+                    note={`MP4 ou MOV · ${refSpec.minSeconds} a ${refSpec.maxSeconds} s${refSpec.maxPixels ? ' · até 720p' : ''}${refSpec.maxBytes ? ` · até ${refSpec.maxBytes / 1024 / 1024} MB` : ''}`} />
                   <p className="text-[10px] text-gray-500 mt-2">
                     Movimento, câmera ou ação para o modelo seguir. Até {refSpec.max} vídeos, somando até {refSpec.maxTotalSeconds} s
                     {refSpec.maxCombinedSeconds ? ` (vídeos + duração do resultado até ${refSpec.maxCombinedSeconds} s)` : ''}.
@@ -638,6 +750,34 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
               ) : (
                 <p className="mt-3 text-[10px] text-gray-500">Quer usar vídeo de referência? Escolha {VIDEO_REF_MODELS}.</p>
               ))}
+              {mode === 'avatar' && avatarSpec && (
+                <div className="mt-4">
+                  <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Áudio de fala <span className="normal-case tracking-normal text-gray-600">(obrigatório)</span></p>
+                  <RefAudioList items={avatarAudio ? [avatarAudio] : []} max={1} busy={busy === 'avatarAudio'} onPick={pickAvatarAudio} tag="Fala"
+                    accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,.mp3,.wav,.m4a"
+                    onRemove={() => { if (avatarAudio) URL.revokeObjectURL(avatarAudio.preview); setAvatarAudio(null); }}
+                    note={`MP3, WAV ou M4A · até ${avatarSpec.maxSeconds / 60} min · até ${avatarSpec.maxBytes / 1024 / 1024} MB`} />
+                  <p className="text-[10px] text-gray-500 mt-2">
+                    A pessoa da foto fala este áudio, com a boca sincronizada. O vídeo dura o mesmo que o áudio e o preço é por segundo.
+                    No prompt, descreva expressão, gestos e câmera (a fala vem do áudio). Dica: grave a locução em Gerar Áudio e baixe em MP3.
+                  </p>
+                </div>
+              )}
+              {mode === 'r2v' && (audioSpec ? (
+                <div className="mt-4">
+                  <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Áudios de referência <span className="normal-case tracking-normal text-gray-600">(opcional)</span></p>
+                  <RefAudioList items={refAudios} max={audioSpec.max} busy={busy === 'refAudio'} onPick={pickRefAudios} onRemove={removeRefAudio}
+                    note={`MP3 ou WAV · ${audioSpec.minSeconds} a ${audioSpec.maxSeconds} s · até ${audioSpec.maxBytes / 1024 / 1024} MB`} />
+                  <p className="text-[10px] text-gray-500 mt-2">
+                    Voz, música ou som para o vídeo seguir. Até {audioSpec.max} áudios, somando até {audioSpec.maxTotalSeconds} s.
+                    {audioSpec.syntax ? ` Cite no prompt pela ordem: ${audioSpec.syntax}` : ''} Os áudios não mudam o preço.
+                  </p>
+                </div>
+              ) : refAudios.length > 0 ? (
+                <p className="mt-3 text-[10px] text-amber-300/90">
+                  {model.name} não aceita áudio de referência: {refAudios.length === 1 ? 'o áudio enviado fica' : `os ${refAudios.length} áudios enviados ficam`} de fora. Para usá-los, escolha {AUDIO_REF_MODELS}.
+                </p>
+              ) : null)}
             </div>
           )}
 

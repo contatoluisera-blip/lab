@@ -7,13 +7,16 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // Arquivos de entrada da geração (frames, referências e vídeo para vídeo):
-    // cada pessoa só envia e lê na própria pasta: imagem JPG/PNG até 10 MB, vídeo MP4/MOV até 50 MB
-    // (o servidor ainda limita o vídeo para vídeo a 10 MB; os vídeos de referência vão até 50 MB).
+    // cada pessoa só envia e lê na própria pasta: imagem JPG/PNG até 10 MB, vídeo MP4/MOV até 100 MB,
+    // áudio MP3/WAV/M4A até 100 MB. O servidor confere o limite de cada modelo (vídeo para vídeo: 10 MB;
+    // vídeos de referência: 50 MB, ou 100 MB no HappyWan; áudios de referência do HappyWan: 15 MB;
+    // áudio de fala do Kling AI Avatar: 100 MB).
     match /gen-inputs/{userId}/{fileName} {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow create: if request.auth != null && request.auth.uid == userId
         && ((request.resource.contentType.matches('image/(jpeg|png)') && request.resource.size <= 10 * 1024 * 1024)
-          || (request.resource.contentType.matches('video/(mp4|quicktime)') && request.resource.size <= 50 * 1024 * 1024));
+          || (request.resource.contentType.matches('video/(mp4|quicktime)') && request.resource.size <= 100 * 1024 * 1024)
+          || (request.resource.contentType.matches('audio/(mpeg|wav|mp4)') && request.resource.size <= 100 * 1024 * 1024));
       allow update, delete: if false;
     }
 

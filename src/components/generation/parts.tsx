@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Check, Film, ImagePlus, Loader2, X } from 'lucide-react';
+import { AudioLines, Check, Film, ImagePlus, Loader2, X } from 'lucide-react';
 import { GenModel, minCredits } from '@/lib/generation';
 
 /** Cabeçalho de etapa da mesa de direção. O número é a ordem real de preenchimento. */
@@ -178,6 +178,39 @@ export function RefVideoList({ items, max, busy, note, onPick, onRemove }: {
           <span className="text-[11px] text-center px-2">Adicionar vídeo</span>
           <span className="text-[9px] text-gray-600 text-center px-2 leading-tight">{note}</span>
           <input type="file" accept="video/mp4,video/quicktime" multiple={max - items.length > 1} className="hidden"
+            onChange={e => { onPick(Array.from(e.target.files || [])); e.target.value = ''; }} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Áudios de referência (HappyWan): voz, música ou som citados no prompt como Audio1, Audio2… */
+export function RefAudioList({ items, max, busy, note, onPick, onRemove, accept = 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,.mp3,.wav', tag = 'Audio' }: {
+  items: { name: string; preview: string; duration: number }[]; max: number; busy?: boolean; note: string;
+  onPick: (files: File[]) => void; onRemove: (index: number) => void;
+  /** Tipos aceitos no seletor de arquivo. */ accept?: string;
+  /** Rótulo de cada item (Audio1, Audio2… ou "Fala"). */ tag?: string;
+}) {
+  return (
+    <div className="space-y-2">
+      {items.map((a, i) => (
+        <div key={a.preview} className="flex items-center gap-2 p-2 rounded-xl border border-white/10 bg-black/40">
+          <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-black/70 font-mono text-[10px] text-white">{max > 1 ? `${tag}${i + 1}` : tag}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] text-gray-300" title={a.name}>{a.name}</span>
+          <span className="shrink-0 font-mono text-[10px] text-brand-mint">{a.duration.toFixed(1)} s</span>
+          <audio src={a.preview} controls preload="metadata" className="h-7 w-32 shrink-0" />
+          <button type="button" onClick={() => onRemove(i)} className="shrink-0 p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10" aria-label={`Remover áudio ${i + 1}`}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ))}
+      {items.length < max && (
+        <label className="flex items-center justify-center gap-2 p-3 rounded-xl border border-dashed border-white/15 bg-black/20 text-gray-500 hover:border-brand-emerald/50 hover:text-brand-mint cursor-pointer transition-colors">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <AudioLines className="w-4 h-4" />}
+          <span className="text-[11px]">Adicionar áudio</span>
+          <span className="text-[9px] text-gray-600">{note}</span>
+          <input type="file" accept={accept} multiple={max - items.length > 1} className="hidden"
             onChange={e => { onPick(Array.from(e.target.files || [])); e.target.value = ''; }} />
         </label>
       )}
