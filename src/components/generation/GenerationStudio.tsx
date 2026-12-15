@@ -810,6 +810,12 @@ export function GenerationStudio({ kind }: { kind: StudioKind }) {
           {/* 4. Ajustes */}
           <div className="space-y-4">
             <StepHeader n={slotDefs.length > 0 || mode === 'v2v' ? 4 : 3} title="Ajustes" />
+            {mode === 'avatar' && (
+              <p className="text-[11px] text-gray-500">
+                {model.name} gera em {model.id.endsWith('pro') ? '1080p' : '720p'}. A duração segue o áudio de fala
+                {avatarAudio ? ` (${Math.ceil(avatarAudio.duration - 0.05)} s)` : ''}; não há outros ajustes neste modelo.
+              </p>
+            )}
             {modeOpts.aspects && !(mode === 'i2v' && !model.id.startsWith('veo')) && (
               <div>
                 <p className="text-[11px] text-gray-500 mb-2">Proporção{mode === 'i2v' ? ' (o vídeo segue o frame inicial quando possível)' : ''}</p>

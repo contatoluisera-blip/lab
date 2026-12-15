@@ -73,7 +73,7 @@ export function Viewfinder({ kind, job, aspect, position, onDownload, onFallback
           {job ? STATUS_LABEL[job.status] : kind === 'video' ? 'Visor' : 'Prancheta'}
         </span>
         <span className="truncate">
-          {job ? [job.modelName, job.config?.aspect, job.config?.duration ? `${job.config.duration}s` : null, job.config?.resolution || (job.config?.quality === 'std' ? '720p' : job.config?.quality === 'pro' ? '1080p' : null)].filter(Boolean).join(' · ') : 'Creator Lab'}
+          {job ? [job.modelName, job.config?.aspect, job.config?.duration ? `${job.config.duration}s` : job.config?.audioSeconds ? `${job.config.audioSeconds}s` : null, job.config?.resolution || (job.config?.quality === 'std' ? '720p' : job.config?.quality === 'pro' ? '1080p' : null)].filter(Boolean).join(' · ') : 'Creator Lab'}
         </span>
         <span className="tabular-nums">{pending ? elapsed : job?.completedAt ? new Date(job.completedAt).toLocaleDateString('pt-BR') : '--:--'}</span>
       </div>
