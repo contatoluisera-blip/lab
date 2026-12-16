@@ -5,6 +5,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Button } from '@/components/ui/Button';
 import { COURSES_DATA, ALL_COURSES, Course, Module, Video } from '@/lib/coursesData';
 import { useUserProfile } from '@/context/UserProfileContext';
+import { isPaidPlan } from '@/lib/planConfig';
 import { UpgradeGate } from '@/components/ui/UpgradeGate';
 import { 
   Play, 
@@ -25,10 +26,13 @@ import {
 } from 'lucide-react';
 
 export default function EstudoPage() {
-  const { hasCourseAccess, userProfile } = useUserProfile();
+  const { hasCourseAccess: planHasCourses, userProfile } = useUserProfile();
 
   // State for active course
-  const [activeCourseId, setActiveCourseId] = useState<string>('mobile-lab');
+  const [activeCourseId, setActiveCourseId] = useState<string>('creator-lab');
+  // O curso Creator Lab (como usar a plataforma) abre para todo plano pago; os demais exigem plano com cursos.
+  const activeCourseOpen = !!ALL_COURSES.find(c => c.id === activeCourseId)?.openToAllPlans;
+  const hasCourseAccess = planHasCourses || (activeCourseOpen && isPaidPlan(userProfile?.plan));
 
   // State for filtering
   const [searchQuery, setSearchQuery] = useState('');
@@ -262,7 +266,7 @@ export default function EstudoPage() {
       )}
 
       {/* Hero Section / Featured Video */}
-      {firstVideo && !searchQuery && activeFilter === 'all' && (
+      {firstVideo && activeCourseId === 'mobile-lab' && !searchQuery && activeFilter === 'all' && (
         <div className="relative rounded-3xl overflow-hidden border border-white/5 bg-gradient-to-br from-black via-[#0c0c0c] to-[#050505] shadow-[0_20px_50px_rgba(0,0,0,0.8)] grid grid-cols-1 md:grid-cols-12 items-center min-h-[340px]">
           
           {/* Text Content */}

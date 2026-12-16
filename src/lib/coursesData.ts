@@ -30,10 +30,33 @@ export interface Course {
   description: string;
   badge: string;
   modules: Module[];
+  /** Aberto para qualquer plano pago (os demais cursos exigem plano com cursos, Elite para cima). */
+  openToAllPlans?: boolean;
 }
 
 const CAPA_PRETA = "/img/capa-aula-preta.png";
 const CAPA_VERDE = "/img/capa-aula-verde.png";
+
+// ─────────────────────────────────────────────
+// CURSO: Creator Lab (como usar a plataforma) — aberto para todo plano pago
+// ─────────────────────────────────────────────
+const CREATOR_LAB_MODULES: Module[] = [
+  {
+    id: "cl-modulo-1",
+    title: "Módulo 1",
+    subtitle: "Primeiros Passos",
+    videos: [
+      {
+        id: "cl-a01",
+        title: "Aula 01 - Conhecendo a Creator Lab",
+        url: "https://player-vz-be549932-da9.tv.pandavideo.com.br/embed/?v=6c2a2a8f-efc6-4723-9f8b-0ed7d3ad9b67",
+        duration: "15:14",
+        description: "Um tour pela plataforma: gerar imagem, vídeo e áudio, o Chat com IA, Diagnóstico de Perfil, Calculadora de Orçamento, Gerador de Ideias e de Propostas, Cartão do Creator, Foto de Estúdio, Montagem de Vídeo, ID Visual, Minhas Ações, Meus Clientes, planos e configurações.",
+        thumbnail: CAPA_VERDE
+      }
+    ]
+  }
+];
 
 // ─────────────────────────────────────────────
 // CURSO 1: Mobile Lab (curso principal)
@@ -774,6 +797,15 @@ const TRES_D_MODULES: Module[] = [
 // ─────────────────────────────────────────────
 export const ALL_COURSES: Course[] = [
   {
+    id: "creator-lab",
+    title: "Creator Lab",
+    subtitle: "Como usar a plataforma",
+    description: "Aprenda a tirar o máximo de cada ferramenta da Creator Lab, da geração com IA à proposta enviada.",
+    badge: "Novo · 1 Aula",
+    modules: CREATOR_LAB_MODULES,
+    openToAllPlans: true,
+  },
+  {
     id: "mobile-lab",
     title: "Mobile Lab",
     subtitle: "Curso Completo",
@@ -794,5 +826,6 @@ export const ALL_COURSES: Course[] = [
 // Backward-compat export for any code still referencing COURSES_DATA
 export const COURSES_DATA: Module[] = [
   ...MOBILE_LAB_MODULES,
+  ...CREATOR_LAB_MODULES,
   ...TRES_D_MODULES,
 ];
