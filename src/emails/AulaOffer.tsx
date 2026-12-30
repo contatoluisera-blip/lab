@@ -10,14 +10,14 @@ interface AulaOfferProps {
   origin?: 'aula' | 'kit';
 }
 
-/** Segundo e-mail do lead da aula: lembra a condição exclusiva (50% nos 3 primeiros meses) com um mini pitch. */
+/** Segundo e-mail do lead da aula: lembra a condição exclusiva (30% nos 3 primeiros meses) com um mini pitch. */
 export const AulaOffer = ({ firstName = 'Creator', offerUrl = 'https://labcreator.com.br/aula#oferta', unsubscribeUrl, origin = 'aula' }: AulaOfferProps) => {
   const kit = origin === 'kit';
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://labcreator.com.br';
   return (
     <Html>
       <Head />
-      <Preview>{`50% de desconto nos 3 primeiros meses: a condição de quem ${kit ? 'pegou o kit' : 'assistiu à aula'}.`}</Preview>
+      <Preview>{`30% de desconto nos 3 primeiros meses: a condição de quem ${kit ? 'pegou o kit' : 'assistiu à aula'}.`}</Preview>
       <Body style={main}>
         <Container style={container}>
           <Section style={header}>
@@ -33,7 +33,7 @@ export const AulaOffer = ({ firstName = 'Creator', offerUrl = 'https://labcreato
 
             <Section style={offerBox}>
               <Text style={offerTag}>Condição de quem {kit ? 'pegou o kit' : 'assistiu à aula'}</Text>
-              <Text style={offerTitle}>50% de desconto nos 3 primeiros meses</Text>
+              <Text style={offerTitle}>30% de desconto nos 3 primeiros meses</Text>
               {AULA_OFFER.plans.map(id => (
                 <Text key={id} style={offerRow}>
                   <strong style={{ color: '#ffffff' }}>{PLAN_CONFIGS[id].label}:</strong>{' '}
@@ -41,11 +41,11 @@ export const AulaOffer = ({ firstName = 'Creator', offerUrl = 'https://labcreato
                   <span style={{ color: '#6b7280', textDecoration: 'line-through' }}>{formatBRL(cycleTotal(id, 'monthly'))}</span>
                 </Text>
               ))}
-              <Text style={offerNote}>Também vale no trimestral (1º trimestre pela metade) e no anual (3 meses pela metade).</Text>
+              <Text style={offerNote}>Também vale no trimestral (30% no 1º trimestre) e no anual (30% em 3 meses do 1º ano).</Text>
             </Section>
 
             <Section style={{ textAlign: 'center' as const, margin: '8px 0 28px' }}>
-              <Button href={offerUrl} style={button}>Quero meus 50% de desconto</Button>
+              <Button href={offerUrl} style={button}>Quero meus 30% de desconto</Button>
             </Section>
 
             <Text style={paragraph}>O que você leva:</Text>

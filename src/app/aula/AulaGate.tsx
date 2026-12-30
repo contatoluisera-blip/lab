@@ -35,7 +35,7 @@ export function AulaGate({ guide, children }: { guide: React.ReactNode; children
       <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-10 lg:gap-14 items-center">
         <div className="space-y-6 text-center lg:text-left">
           <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-brand-emerald/30 bg-brand-emerald/10 text-[11px] font-bold uppercase tracking-widest text-brand-mint">
-            <PlayCircle className="w-3.5 h-3.5" /> Aula gratuita · 13 minutos
+            <PlayCircle className="w-3.5 h-3.5" /> Aula gratuita · 12 minutos
           </span>
           <h1 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight leading-[1.08] text-balance">
             Libere a aula e veja o que dá para criar <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-mint to-brand-emerald">com uma ideia simples.</span>

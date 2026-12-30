@@ -6,14 +6,15 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Check, Loader2, Lock, ShieldCheck, User, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { auth, db } from '@/lib/firebase';
-import { User as FirebaseUser, createUserWithEmailAndPassword, updateProfile, validatePassword } from 'firebase/auth';
+import { User as FirebaseUser, createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { getAttribution, marketingContext, planValue, track } from '@/lib/client/tracking';
+import { AUTH_ERRORS, PASSWORD_HINT, describePasswordProblem } from '@/lib/client/senha';
 import { AGENCY_PLANS, AULA_OFFER, BILLING_CYCLES, BillingCycle, PLAN_CONFIGS, PLAN_PRICES, PlanId, aulaOfferCharge, cycleDiscount, cycleTotal, formatBRL } from '@/lib/planConfig';
 
 const CYCLE_ORDER: BillingCycle[] = ['monthly', 'quarterly', 'annual'];
 /** Selo de cada ciclo na oferta da aula. */
-const OFFER_TAB: Record<BillingCycle, string> = { monthly: '50% por 3 meses', quarterly: '50% no 1º trimestre', annual: '3 meses pela metade' };
+const OFFER_TAB: Record<BillingCycle, string> = { monthly: '30% por 3 meses', quarterly: '30% no 1º trimestre', annual: '30% em 3 meses' };
 
 /**
  * Vitrine de planos com cadastro e checkout. `offer` liga a condição da aula (/aula):
@@ -93,7 +94,7 @@ export default function PricingSection({ offer = false, returnPath = '/aula' }: 
     ? `nos 3 primeiros meses · depois ${formatBRL(cycleTotal(id, 'monthly'))}/mês`
     : cycle === 'quarterly'
       ? `${formatBRL(aulaOfferCharge(id, cycle))} no 1º trimestre · depois ${formatBRL(cycleTotal(id, cycle))} a cada 3 meses`
-      : `${formatBRL(aulaOfferCharge(id, cycle))} no 1º ano (3 meses pela metade) · depois ${formatBRL(cycleTotal(id, cycle))} por ano`;
+      : `${formatBRL(aulaOfferCharge(id, cycle))} no 1º ano (30% em 3 meses) · depois ${formatBRL(cycleTotal(id, cycle))} por ano`;
   const checkoutValue = (id: PlanId) => (offer ? aulaOfferCharge(id, cycle) : planValue(id, cycle));
 
   /** Abre o checkout da Stripe para a conta já autenticada. */
@@ -418,35 +419,4 @@ export default function PricingSection({ offer = false, returnPath = '/aula' }: 
       )}
     </>
   );
-}
-
-// ── Senha e erros de cadastro em linguagem simples ──────────────────────────
-const PASSWORD_HINT = 'A senha precisa ter de 8 a 22 caracteres, com pelo menos uma letra maiúscula e um caractere especial (ex.: ! @ # $).';
-
-const AUTH_ERRORS: Record<string, string> = {
-  'auth/invalid-email': 'Esse e-mail não parece válido. Confira se está escrito certinho.',
-  'auth/network-request-failed': 'Sem conexão com a internet. Confira sua rede e tente de novo.',
-  'auth/too-many-requests': 'Muitas tentativas seguidas. Espere um minuto e tente de novo.',
-};
-
-const joinPt = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}` : items[0];
-
-/** O que falta na senha, segundo a política do Firebase. Vazio quando a senha serve. */
-async function describePasswordProblem(password: string): Promise<string> {
-  try {
-    const status = await validatePassword(auth, password);
-    if (status.isValid) return '';
-    const opts = status.passwordPolicy.customStrengthOptions;
-    const missing: string[] = [];
-    if (status.meetsMinPasswordLength === false) missing.push(`pelo menos ${opts.minPasswordLength} caracteres`);
-    if (status.meetsMaxPasswordLength === false) missing.push(`no máximo ${opts.maxPasswordLength} caracteres`);
-    if (status.containsUppercaseLetter === false) missing.push('uma letra maiúscula');
-    if (status.containsLowercaseLetter === false) missing.push('uma letra minúscula');
-    if (status.containsNumericCharacter === false) missing.push('um número');
-    if (status.containsNonAlphanumericCharacter === false) missing.push('um caractere especial (ex.: ! @ # $; o + e o = não contam)');
-    return missing.length ? `Sua senha precisa ter ${joinPt(missing)}.` : PASSWORD_HINT;
-  } catch {
-    // Sem conseguir ler a política (rede), deixa o Firebase decidir na criação da conta.
-    return '';
-  }
 }

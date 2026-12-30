@@ -88,7 +88,7 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
             </div>
             <SectionTitle
               eyebrow={<><Gift className="w-3.5 h-3.5" /> Condição exclusiva do kit</>}
-              title="50% de desconto"
+              title="30% de desconto"
               accent="nos 3 primeiros meses."
               sub="Escolha o plano e o ciclo. O desconto já entra no pagamento, sem cupom para digitar."
             />
