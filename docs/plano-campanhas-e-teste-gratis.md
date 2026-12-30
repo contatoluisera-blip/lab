@@ -250,7 +250,7 @@ Os eventos só são enviados com o aceite de cookies, então a Meta verá menos 
 - [ ] Conferir se textos e legendas dos vídeos não ficam cobertos pelos botões do Reels e dos Stories.
 - [ ] Capas e versões 4:5 para o feed, se necessário.
 - [ ] Conectar a conta de anúncios (você faz o login) e criar a rodada 1, pausada.
-- [ ] Publicar a aula, os kits e o e-mail de lembrete com 30%: os cupons `AULA30_*` já existem; falta trocar o vídeo no Panda e só então subir o código.
+- [ ] Publicar a aula, os kits e o e-mail de lembrete com 30%: os cupons `AULA30_*` já existem. A página da aula fica guardada e sem divulgação; trocar o vídeo no Panda só é preciso se ela voltar a receber gente, porque o vídeo atual fala em 50%.
 - [ ] Você confere e ativa.
 
 **Fase 6 · Rotina**

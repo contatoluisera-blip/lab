@@ -52,6 +52,7 @@ export function Resultado({ estado, aoBaixar }: { estado: TesteEstado; aoBaixar:
           </div>
           {estado.descricao && <p className="text-sm text-gray-400"><span className="text-gray-500">Você escreveu:</span> {estado.descricao}</p>}
           <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-wrap break-words max-h-80 overflow-y-auto rounded-2xl bg-black/40 border border-white/[0.06] p-4">{estado.prompt}</p>
+          <p className="text-sm text-gray-400"><span className="font-semibold text-gray-200">Por que em inglês?</span> É o idioma em que as IAs de imagem costumam seguir melhor os detalhes. Você escreve em português e a Creator Lab faz essa parte.</p>
           {!!estado.decisoes?.length && (
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-gray-200">O que a IA decidiu por você</h3>

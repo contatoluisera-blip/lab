@@ -87,7 +87,7 @@ export function Cadastro({ rascunho, aoLiberar, aoFechar }: { rascunho: Rascunho
           <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#0a100d] via-[#0a100d]/30 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 px-5 md:p-8 space-y-3">
             <h2 id="cadastro-titulo"><Titulo como="span" script="para criar" className="block text-4xl md:text-6xl">Falta só isto</Titulo></h2>
-            {ideia && rascunho.modo === 'ideia' && <p className="w-fit max-w-full rounded-2xl rounded-bl-md bg-white text-[#03140d] px-4 py-2 md:py-3 text-[15px] md:text-base font-semibold break-words line-clamp-1 md:line-clamp-4">{ideia}</p>}
+            {ideia && rascunho.modo === 'ideia' && <p className="w-fit max-w-full rounded-2xl rounded-bl-md bg-white text-[#03140d] px-4 py-2 md:py-3 text-[15px] md:text-base font-semibold break-words"><span className="line-clamp-1 md:line-clamp-4">{ideia}</span></p>}
           </div>
         </div>
       <form onSubmit={envia} noValidate className="p-5 md:p-8 md:pt-14 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">

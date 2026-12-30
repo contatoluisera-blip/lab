@@ -15,8 +15,8 @@ import { TESTE_OFERTA, TesteEstado, testeOfertaPreco } from '@/lib/teste';
 import { Parede, Titulo } from './Visual';
 import { ErroTeste, chama, marca } from './cliente';
 
-/** Tempo para a pessoa olhar o resultado antes de a condição aparecer. */
-const ESPERA_MS = 8000;
+/** Tempo para a pessoa olhar o resultado e baixar a imagem antes de a condição aparecer. */
+const ESPERA_MS = 20_000;
 
 const relogio = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
