@@ -10,7 +10,7 @@ import { marca } from './cliente';
 /** Instagram e Facebook abrem os links num navegador próprio, que costuma bloquear downloads. */
 const dentroDeApp = () => /Instagram|FBAN|FBAV/i.test(navigator.userAgent);
 
-export function Resultado({ estado, aoBaixar }: { estado: TesteEstado; aoBaixar: () => void }) {
+export function Resultado({ estado, aoMostrar }: { estado: TesteEstado; aoMostrar: () => void }) {
   const [copiado, setCopiado] = useState(false);
   const noApp = useSyncExternalStore(() => () => {}, dentroDeApp, () => false);
   const formato = estado.formato || '9:16';
@@ -34,8 +34,8 @@ export function Resultado({ estado, aoBaixar }: { estado: TesteEstado; aoBaixar:
         {estado.imagemUrl && (
           <div className={cn('space-y-4 w-full mx-auto', formato === '9:16' && 'max-w-[400px]')}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={estado.imagemUrl} alt="A imagem criada no seu teste" className="w-full rounded-[24px] border border-white/10 shadow-[0_30px_80px_-20px_rgba(16,185,129,0.35)]" />
-            <a href="/api/teste/baixar" onClick={() => { marca('ImagemBaixada'); aoBaixar(); }}
+            <img src={estado.imagemUrl} alt="A imagem criada no seu teste" onLoad={aoMostrar} onError={aoMostrar} style={{ aspectRatio: formato.replace(':', '/') }} className="w-full object-cover bg-white/[0.04] rounded-[24px] border border-white/10 shadow-[0_30px_80px_-20px_rgba(16,185,129,0.35)]" />
+            <a href="/api/teste/baixar" onClick={() => marca('ImagemBaixada')}
               className="w-full h-14 rounded-full bg-gradient-to-b from-brand-mint to-brand-neon text-[#03140d] font-bold flex items-center justify-center gap-2 hover:brightness-110 transition">
               <Download className="w-5 h-5" /> Baixar a imagem
             </a>

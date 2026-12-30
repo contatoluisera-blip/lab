@@ -19,7 +19,7 @@ export function TesteApp({ temSessao, voltouDoPagamento }: { temSessao: boolean;
   const [desvio, setDesvio] = useState(0); // relógio do servidor menos o do aparelho
   const [escrita, setEscrita] = useState<string | null>(null);
   const [erro, setErro] = useState('');
-  const [querOferta, setQuerOferta] = useState(false);
+  const [imagemNaTela, setImagemNaTela] = useState(false);
   const [rascunho, setRascunho] = useState<Rascunho | null>(null); // a ideia escrita antes do cadastro
   const concluiuAqui = useRef(false);
   const etapa = estado?.etapa;
@@ -114,8 +114,8 @@ export function TesteApp({ temSessao, voltouDoPagamento }: { temSessao: boolean;
   if (estado.etapa === 'pronto') {
     return (
       <>
-        <Resultado estado={estado} aoBaixar={() => setQuerOferta(true)} />
-        <Oferta estado={estado} desvio={desvio} querVer={querOferta} voltouDoPagamento={voltouDoPagamento} />
+        <Resultado estado={estado} aoMostrar={() => setImagemNaTela(true)} />
+        <Oferta estado={estado} desvio={desvio} imagemNaTela={imagemNaTela} voltouDoPagamento={voltouDoPagamento} />
       </>
     );
   }

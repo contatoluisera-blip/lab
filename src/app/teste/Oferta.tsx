@@ -15,8 +15,8 @@ import { TESTE_OFERTA, TesteEstado, testeOfertaPreco } from '@/lib/teste';
 import { Parede, Titulo } from './Visual';
 import { ErroTeste, chama, marca } from './cliente';
 
-/** Tempo para a pessoa olhar o resultado e baixar a imagem antes de a condição aparecer. */
-const ESPERA_MS = 20_000;
+/** Tempo com a imagem na tela antes de a condição aparecer, para a pessoa olhar e baixar com calma. */
+const ESPERA_MS = 30_000;
 
 const relogio = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -34,11 +34,12 @@ function dataDaMudanca(hoje: Date) {
  * Condição de quem concluiu o teste. O relógio começa no servidor quando ela aparece pela primeira vez;
  * fechar só recolhe para a barra do topo, com o tempo correndo. Terminou, não volta.
  */
-export function Oferta({ estado, desvio, querVer, voltouDoPagamento }: { estado: TesteEstado; desvio: number; querVer: boolean; voltouDoPagamento: boolean }) {
+export function Oferta({ estado, desvio, imagemNaTela, voltouDoPagamento }: { estado: TesteEstado; desvio: number; imagemNaTela: boolean; voltouDoPagamento: boolean }) {
   const [fim, setFim] = useState<number | null>(estado.oferta ? Date.parse(estado.oferta.fim) : null);
   const [agora, setAgora] = useState(() => Date.now() + desvio);
   const [aberta, setAberta] = useState(voltouDoPagamento && !!estado.oferta);
   const pedindo = useRef(false);
+  const visto = useRef(0); // tempo com a imagem à vista
 
   const resta = fim === null ? null : fim - agora;
   const encerrada = resta !== null && resta <= 0;
@@ -52,18 +53,19 @@ export function Oferta({ estado, desvio, querVer, voltouDoPagamento }: { estado:
       setFim(Date.parse(data.fim));
       setAberta(true);
       marca('OfertaVista');
-    } catch { pedindo.current = false; /* a condição não apareceu, então o tempo não começou */ }
+    } catch { pedindo.current = false; visto.current = ESPERA_MS - 5000; /* a condição não apareceu, então o tempo não começou */ }
   }, []);
 
-  // Aparece um pouco depois do resultado, ou logo após o download. Nunca com a aba escondida: o tempo já correria.
+  // Conta a partir de a imagem carregar, só com a aba à vista: escondida, os 10 minutos correriam sem a pessoa ver.
   useEffect(() => {
-    if (fim !== null || !estado.imagemUrl) return;
-    let t: ReturnType<typeof setTimeout>;
-    const agenda = () => { clearTimeout(t); if (!document.hidden) t = setTimeout(mostra, querVer ? 1500 : ESPERA_MS); };
-    agenda();
-    document.addEventListener('visibilitychange', agenda);
-    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', agenda); };
-  }, [fim, estado.imagemUrl, querVer, mostra]);
+    if (fim !== null || !imagemNaTela) return;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      visto.current += 500;
+      if (visto.current >= ESPERA_MS) mostra();
+    }, 500);
+    return () => clearInterval(t);
+  }, [fim, imagemNaTela, mostra]);
 
   useEffect(() => {
     if (fim === null || encerrada) return;

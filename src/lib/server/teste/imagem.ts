@@ -69,15 +69,47 @@ export async function enviaImagem(id: string) {
   }
 }
 
+const enderecoPublico = (path: string, token: string) =>
+  `https://firebasestorage.googleapis.com/v0/b/${adminStorage.bucket().name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+
+/** Cópia leve em JPG para a tela. JPG porque, no Instagram, a pessoa salva tocando e segurando a imagem. */
+async function guardaLeve(id: string, original: Buffer) {
+  const { default: sharp } = await import('sharp');
+  const leve = await sharp(original).resize({ width: 1600, height: 1920, fit: 'inside', withoutEnlargement: true })
+    .flatten({ background: '#ffffff' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  const path = `teste-outputs/${id}/tela.jpg`;
+  const token = randomUUID();
+  await adminStorage.bucket().file(path).save(leve, {
+    metadata: { contentType: 'image/jpeg', cacheControl: 'private, max-age=604800', metadata: { firebaseStorageDownloadTokens: token } },
+  });
+  return enderecoPublico(path, token);
+}
+
+/** Teste pronto sem a cópia leve (falhou na hora ou é de antes dela existir): tenta mais uma vez. */
+export async function completaLeve(id: string, s: TesteSessao) {
+  if (!s.imagem || s.imagem.leve !== undefined) return;
+  let leve: string | null = null;
+  try {
+    const [original] = await adminStorage.bucket().file(s.imagem.path).download();
+    leve = await guardaLeve(id, original);
+  } catch (e) {
+    console.error('[teste] cópia leve', id, e instanceof Error ? e.message : e);
+  }
+  await sessoes().doc(id).update({ imagem: { ...s.imagem, leve } });
+}
+
 async function guarda(id: string, url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`download ${res.status}`);
   const contentType = res.headers.get('content-type')?.split(';')[0] || 'image/png';
   const path = `teste-outputs/${id}/imagem.${contentType.includes('jpeg') ? 'jpg' : 'png'}`;
   const token = randomUUID();
-  const bucket = adminStorage.bucket();
-  await bucket.file(path).save(Buffer.from(await res.arrayBuffer()), { metadata: { contentType, metadata: { firebaseStorageDownloadTokens: token } } });
-  return { path, contentType, url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}` };
+  const original = Buffer.from(await res.arrayBuffer());
+  const [leve] = await Promise.all([
+    guardaLeve(id, original).catch(e => { console.error('[teste] cópia leve', id, e instanceof Error ? e.message : e); return null; }),
+    adminStorage.bucket().file(path).save(original, { metadata: { contentType, metadata: { firebaseStorageDownloadTokens: token } } }),
+  ]);
+  return { path, contentType, url: enderecoPublico(path, token), ...(leve ? { leve } : {}) };
 }
 
 /** Faz o pedido andar: envia se está na fila, confere se está gerando, guarda se terminou. */

@@ -40,7 +40,8 @@ export interface TesteSessao {
   kieTaskId?: string | null;
   conferidaEm?: string | null;
   creditosKie?: number | null;
-  imagem?: { path: string; url: string; contentType: string } | null;
+  /** `leve`: a cópia que a tela mostra (o original passa de 9 MB). Nulo = não deu para criar; a tela usa o original. */
+  imagem?: { path: string; url: string; contentType: string; leve?: string | null } | null;
   prontaEm?: string | null;
   arquivosExpiram?: string | null;
   baixouEm?: string | null;
@@ -218,7 +219,7 @@ export function estadoPublico(s: TesteSessao | null): TesteEstado {
           : s.status === 'pronta' ? 'pronto' : 'gerando';
   return {
     etapa, nome: s.nome, email: s.email, modo: s.modo, descricao: s.descricao, formato: s.formato,
-    prompt: s.prompt, decisoes: s.decisoes, imagemUrl: s.imagem?.url,
+    prompt: s.prompt, decisoes: s.decisoes, imagemUrl: s.imagem?.leve || s.imagem?.url,
     erro: s.erro || (parado ? 'A escrita do prompt foi interrompida. Tente de novo.' : null),
     podeTentar: etapa === 'falha_prompt' ? s.tentativasPrompt < MAX_TENTATIVAS : etapa === 'falha_imagem' ? s.tentativasImagem < MAX_TENTATIVAS : undefined,
     oferta: s.ofertaFim ? { fim: s.ofertaFim } : null,
