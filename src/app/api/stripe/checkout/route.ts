@@ -61,6 +61,8 @@ export async function POST(req: Request) {
     if (!product) throw new HttpError(400, 'plan_unavailable', 'Este plano não está disponível para assinatura no momento.');
 
     // Oferta da aula: o cupom do ciclo entra direto (a Stripe não aceita cupom e campo de código juntos).
+    // Página aberta antes de a condição mudar: avisa, em vez de cobrar um valor diferente do que a pessoa viu.
+    if (body.offer && body.offer !== AULA_OFFER.id) throw new HttpError(409, 'offer_changed', 'A condição desta página foi atualizada. Recarregue a página para ver os valores de agora.');
     const offer = body.offer === AULA_OFFER.id ? AULA_OFFER.cycles[cycle] : null;
     // Página da oferta para onde a pessoa volta se cancelar (a aula ou um kit).
     const offerBack = typeof body.returnPath === 'string' && /^\/(aula|kit\/[a-z0-9-]+)$/.test(body.returnPath) ? body.returnPath : '/aula';

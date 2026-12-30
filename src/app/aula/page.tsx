@@ -15,7 +15,7 @@ import { AulaGuide } from './AulaGuide';
 
 export const metadata: Metadata = {
   title: 'Aula + condição exclusiva · Creator Lab',
-  description: 'Assista à aula completa e entre na Creator Lab com 50% de desconto nos 3 primeiros meses.',
+  description: 'Assista à aula completa e entre na Creator Lab com 30% de desconto nos 3 primeiros meses.',
   robots: { index: false, follow: false },
 };
 
@@ -31,13 +31,13 @@ const INCLUDED = [
 ];
 
 const OFFER_STEPS = [
-  { cycle: 'Mensal', line: '50% de desconto nas 3 primeiras mensalidades.' },
-  { cycle: 'Trimestral', line: 'O primeiro trimestre inteiro pela metade.' },
-  { cycle: 'Anual', line: '3 meses pela metade, descontados já no primeiro ano.' },
+  { cycle: 'Mensal', line: '30% de desconto nas 3 primeiras mensalidades.' },
+  { cycle: 'Trimestral', line: '30% de desconto no primeiro trimestre inteiro.' },
+  { cycle: 'Anual', line: '30% de desconto em 3 meses, já abatido no primeiro ano.' },
 ];
 
 const FAQ = [
-  { q: 'Como funciona o desconto?', a: 'Ele já vem aplicado no pagamento, sem cupom para digitar. No mensal, as 3 primeiras cobranças saem com 50% de desconto. No trimestral, a primeira cobrança sai pela metade. No anual, o primeiro ano já vem com o valor de 3 meses pela metade descontado.' },
+  { q: 'Como funciona o desconto?', a: 'Ele já vem aplicado no pagamento, sem cupom para digitar. No mensal, as 3 primeiras cobranças saem com 30% de desconto. No trimestral, a primeira cobrança sai com 30% de desconto. No anual, o primeiro ano já vem com 30% de 3 meses abatido, o que dá 7,5% no total do ano.' },
   { q: 'E depois do período com desconto?', a: 'A assinatura segue no preço normal do plano e do ciclo que você escolheu. O valor de depois aparece no card de cada plano, antes de você assinar.' },
   { q: 'Posso cancelar quando quiser?', a: 'Pode. Não tem fidelidade: você cancela pela própria área de planos, e o acesso continua até o fim do período já pago.' },
   { q: 'Como funcionam os créditos?', a: 'Cada plano traz créditos todo mês, em qualquer ciclo. O custo de cada uso aparece antes de você confirmar, e se a geração falhar por erro técnico, o crédito volta sozinho.' },
@@ -69,7 +69,7 @@ export default function AulaPage() {
         {/* 1. Aula */}
         <section className="space-y-8">
           <div className="text-center space-y-4 max-w-3xl mx-auto">
-            <Eyebrow><PlayCircle className="w-3.5 h-3.5" /> Aula completa · 13 minutos</Eyebrow>
+            <Eyebrow><PlayCircle className="w-3.5 h-3.5" /> Aula completa · 12 minutos</Eyebrow>
             <h1 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight leading-[1.08] text-balance">
               Domine a criação com IA <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-mint to-brand-emerald">em poucos minutos.</span>
             </h1>
@@ -107,7 +107,7 @@ export default function AulaPage() {
             <div className="space-y-4">
               <Eyebrow><Gift className="w-3.5 h-3.5" /> Só para quem veio da aula</Eyebrow>
               <h2 className="text-2xl md:text-4xl font-extrabold text-white tracking-tight leading-tight text-balance">
-                O que você viu na aula, você faz aqui dentro. Com <span className="text-brand-mint">50% de desconto</span> nos 3 primeiros meses.
+                O que você viu na aula, você faz aqui dentro. Com <span className="text-brand-mint">30% de desconto</span> nos 3 primeiros meses.
               </h2>
               <p className="text-gray-300 leading-relaxed">
                 A Creator Lab junta roteiro, prompt com direção, geração de imagem, vídeo e áudio com IA, orçamento e proposta num app só, feito para o celular.
@@ -151,7 +151,7 @@ export default function AulaPage() {
         <section id="oferta" className="space-y-10 scroll-mt-10">
           <SectionTitle
             eyebrow={<><Gift className="w-3.5 h-3.5" /> Condição exclusiva da aula</>}
-            title="50% de desconto"
+            title="30% de desconto"
             accent="nos 3 primeiros meses."
             sub="Escolha o plano e o ciclo. O desconto já entra no pagamento, sem cupom para digitar."
           />
@@ -183,7 +183,7 @@ export default function AulaPage() {
         <section className="relative overflow-hidden rounded-[36px] border border-brand-emerald/30 p-8 md:p-14 text-center bg-[linear-gradient(140deg,#10b981_0%,#059669_34%,#065f46_72%,#043b2c_100%)] shadow-[0_40px_120px_-40px_rgba(16,185,129,0.7)]">
           <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-brand-mint/25 blur-3xl pointer-events-none" />
           <div className="relative space-y-6 max-w-2xl mx-auto">
-            <h2 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight leading-[1.05] text-balance">Comece hoje pagando metade.</h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight leading-[1.05] text-balance">Comece hoje com 30% de desconto.</h2>
             <p className="text-brand-mint/90 text-lg">A condição da aula vale para Start, Pro e Elite, em qualquer ciclo.</p>
             <a href="#oferta" className="inline-flex items-center gap-2 px-8 py-4 rounded-full bg-white text-[#043b2c] font-bold text-lg hover:bg-brand-mint transition-colors shadow-[0_15px_40px_-10px_rgba(0,0,0,0.6)]">
               Quero minha condição <ArrowRight className="w-5 h-5" />

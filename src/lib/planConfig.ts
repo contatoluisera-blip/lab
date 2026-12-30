@@ -123,15 +123,15 @@ export const cycleTotal = (plan: PlanId, cycle: BillingCycle) =>
 // ── Oferta da aula (/aula) ───────────────────────────────────────────────────
 // Quem chega pela aula do Instagram assina Start, Pro ou Elite com desconto no começo.
 // O cupom de cada ciclo é aplicado pelo servidor no checkout (sem código para digitar):
-// mensal 50% nas 3 primeiras cobranças, trimestral 50% na primeira, anual 12,5% na primeira
-// (o mesmo que 3 dos 12 meses pela metade). Cupons criados por scripts/stripe-offer-aula.ts.
+// mensal 30% nas 3 primeiras cobranças, trimestral 30% na primeira, anual 7,5% na primeira
+// (o mesmo que 30% em 3 dos 12 meses). Até 30/12/2026 era 50% (cupons AULA50_*). Cupons criados por scripts/stripe-offer-aula.ts.
 export const AULA_OFFER = {
-  id: 'aula50',
+  id: 'aula30',
   plans: ['start', 'pro', 'elite'] as PlanId[],
   cycles: {
-    monthly: { coupon: 'AULA50_MENSAL', percentOff: 50, invoices: 3 },
-    quarterly: { coupon: 'AULA50_TRIMESTRAL', percentOff: 50, invoices: 1 },
-    annual: { coupon: 'AULA50_ANUAL', percentOff: 12.5, invoices: 1 },
+    monthly: { coupon: 'AULA30_MENSAL', percentOff: 30, invoices: 3 },
+    quarterly: { coupon: 'AULA30_TRIMESTRAL', percentOff: 30, invoices: 1 },
+    annual: { coupon: 'AULA30_ANUAL', percentOff: 7.5, invoices: 1 },
   } satisfies Record<BillingCycle, { coupon: string; percentOff: number; invoices: number }>,
 } as const;
 

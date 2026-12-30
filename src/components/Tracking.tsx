@@ -87,7 +87,7 @@ export function Tracking() {
   if ((!PIXEL_ID && !GA4_ID) || consent !== null) return null;
 
   return (
-    <div className="fixed bottom-4 inset-x-4 md:left-auto md:right-6 md:max-w-md z-[60] rounded-2xl border border-white/10 bg-[#0b0f0d]/95 backdrop-blur p-4 shadow-2xl">
+    <div className="cl-aviso-cookies fixed bottom-4 inset-x-4 md:left-auto md:right-6 md:max-w-md z-[60] rounded-2xl border border-white/10 bg-[#0b0f0d]/95 backdrop-blur p-4 shadow-2xl">
       <p className="text-sm text-gray-200 leading-relaxed">
         Usamos cookies para medir de onde vêm as visitas e melhorar nossos anúncios. Você escolhe.{' '}
         <Link href="/politica-de-privacidade" className="underline text-gray-400 hover:text-white">Política de privacidade</Link>

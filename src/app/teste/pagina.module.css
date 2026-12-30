@@ -1,0 +1,30 @@
+.bloco { font-family: var(--fonte-bloco), Impact, sans-serif; font-weight: 400; text-transform: uppercase; line-height: 1.06; letter-spacing: 0.002em; }
+.script { font-family: var(--fonte-script), cursive; font-weight: 400; text-transform: none; line-height: 0.8; letter-spacing: 0; -webkit-text-stroke: 0.012em currentColor; }
+
+/* Parede e fitas: a lista vem duplicada, então andar metade dela fecha o ciclo sem salto. */
+.sobe { animation: sobe var(--ciclo, 50s) linear infinite; }
+.desce { animation: sobe var(--ciclo, 50s) linear infinite reverse; }
+.fita { animation: fita var(--ciclo, 60s) linear infinite; }
+.fitaVolta { animation: fita var(--ciclo, 60s) linear infinite reverse; }
+.fita:hover, .fitaVolta:hover { animation-play-state: paused; }
+@keyframes sobe { to { transform: translate3d(0, -50%, 0); } }
+@keyframes fita { to { transform: translate3d(-50%, 0, 0); } }
+
+.entra { animation: entra 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes entra { from { opacity: 0; transform: translateY(26px); } }
+
+/* Blocos surgem conforme a rolagem, só onde o navegador faz isso sem JavaScript. */
+@supports (animation-timeline: view()) {
+  .surge { animation: entra linear both; animation-timeline: view(); animation-range: entry 5% entry 55%; }
+}
+
+.regua { appearance: none; -webkit-appearance: none; width: 100%; height: 44px; background: transparent; cursor: pointer; touch-action: pan-y; }
+.regua::-webkit-slider-runnable-track { height: 10px; border-radius: 99px; background: linear-gradient(90deg, #03140d var(--p), rgba(3, 20, 13, 0.18) var(--p)); }
+.regua::-moz-range-track { height: 10px; border-radius: 99px; background: linear-gradient(90deg, #03140d var(--p), rgba(3, 20, 13, 0.18) var(--p)); }
+.regua::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -11px; border-radius: 50%; background: #fff; border: 6px solid #03140d; box-shadow: 0 6px 16px rgba(3, 20, 13, 0.35); }
+.regua::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 6px solid #03140d; }
+.regua:focus-visible { outline: 3px solid #03140d; outline-offset: 2px; border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sobe, .desce, .fita, .fitaVolta, .entra, .surge { animation: none; }
+}

@@ -1,6 +1,6 @@
 // Prints reais de feedback em carrossel contínuo (home e página da aula).
 
-const FEEDBACK_PRINTS = [
+export const FEEDBACK_PRINTS = [
   "https://firebasestorage.googleapis.com/v0/b/luisera-lab.firebasestorage.app/o/feedbacks%20prints%2Fprint1.jpeg?alt=media&token=84a37184-0121-45af-93ca-a017124e91e2",
   "https://firebasestorage.googleapis.com/v0/b/luisera-lab.firebasestorage.app/o/feedbacks%20prints%2Fprint10.jpeg?alt=media&token=fc755d1d-39df-4c4d-9613-6be8f7009433",
   "https://firebasestorage.googleapis.com/v0/b/luisera-lab.firebasestorage.app/o/feedbacks%20prints%2Fprint11.jpeg?alt=media&token=c05cb365-b451-48de-98a5-85520ebf0283",
