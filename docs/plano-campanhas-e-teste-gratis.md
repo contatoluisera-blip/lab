@@ -2,7 +2,7 @@
 
 Plano de 30/12/2026.
 
-**Estado em 30/12/2026:** a página `/teste` está construída (formulário, prompt, imagem, download, oferta, conta e pagamento) e foi testada num ambiente simulado, com provedores, banco e pagamento falsos. **Ainda não está no ar, os cupons não foram criados na Stripe e nenhum anúncio foi publicado.** A oferta da aula e dos kits passou de 50% para 30% no código, e a aula ganhou uma versão sem a fala dos 50% (`Aula_Creator_Lab_v4.mp4`, no SSD).
+**Estado em 30/12/2026:** a página `/teste` está construída (formulário, prompt, imagem, download, oferta, conta e pagamento) e foi testada num ambiente simulado, com provedores, banco e pagamento falsos. **Ainda não está no ar, os cupons foram criados na Stripe em 30/12/2026 e nenhum anúncio foi publicado.** A oferta da aula e dos kits passou de 50% para 30% no código, e a aula ganhou uma versão sem a fala dos 50% (`Aula_Creator_Lab_v4.mp4`, no SSD).
 
 Custos e margens vêm de `docs/custos-plataforma.md` e `docs/estrategia-email-base.md`.
 
@@ -233,7 +233,7 @@ Os eventos só são enviados com o aceite de cookies, então a Meta verá menos 
 
 **Fase 3 · Oferta**
 - [x] Relógio de 10 minutos no servidor e tela da oferta.
-- [ ] Criar o cupom `TESTE50_MENSAL` na Stripe com `scripts/stripe-offer-teste.ts --apply` (a chave é a de verdade, só com a sua aprovação).
+- [x] Cupom `TESTE50_MENSAL` criado na Stripe em 30/12/2026.
 - [ ] Ligar `TESTE_ATIVO=1` na Netlify. `TESTE_MAX_DIA` muda o teto de 100 testes por dia.
 - [x] Conta, login e checkout próprios do teste.
 - [x] Levar a imagem do teste para o histórico de quem assinou.
@@ -248,7 +248,7 @@ Os eventos só são enviados com o aceite de cookies, então a Meta verá menos 
 - [ ] Conferir se textos e legendas dos vídeos não ficam cobertos pelos botões do Reels e dos Stories.
 - [ ] Capas e versões 4:5 para o feed, se necessário.
 - [ ] Conectar a conta de anúncios (você faz o login) e criar a rodada 1, pausada.
-- [ ] Publicar a aula, os kits e o e-mail de lembrete com 30%: criar os cupons `AULA30_*`, trocar o vídeo no Panda e só então subir o código.
+- [ ] Publicar a aula, os kits e o e-mail de lembrete com 30%: os cupons `AULA30_*` já existem; falta trocar o vídeo no Panda e só então subir o código.
 - [ ] Você confere e ativa.
 
 **Fase 6 · Rotina**

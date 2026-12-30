@@ -41,7 +41,7 @@ async function productId(plan: PlanId, cycle: BillingCycle) {
       // Mensal: "repeating" por 3 meses = as 3 primeiras faturas mensais. Trimestral e anual: só a primeira ("once").
       const c = await stripe.coupons.create({
         id: cfg.coupon,
-        name: cycle === 'annual' ? 'Condição da aula · 30% em 3 meses do 1º ano' : cycle === 'monthly' ? 'Condição da aula · 30% por 3 meses' : 'Condição da aula · 30% no 1º trimestre',
+        name: cycle === 'annual' ? 'Aula · 30% em 3 meses do 1º ano' : cycle === 'monthly' ? 'Condição da aula · 30% por 3 meses' : 'Condição da aula · 30% no 1º trimestre',
         percent_off: cfg.percentOff,
         ...(cfg.invoices > 1 ? { duration: 'repeating' as const, duration_in_months: cfg.invoices } : { duration: 'once' as const }),
         applies_to: { products },
