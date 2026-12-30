@@ -239,7 +239,9 @@ Os eventos só são enviados com o aceite de cookies, então a Meta verá menos 
 - [x] Levar a imagem do teste para o histórico de quem assinou.
 
 **Fase 4 · Medição**
-- [ ] Painel do funil no admin. Os eventos da seção 10 já estão na página.
+- [x] Leads do teste no `/admin/leads`: respostas, campanha, anúncio, etapa em que a pessoa parou e plano assinado (também no CSV).
+- [x] Um teste por pessoa: barra quem já tem conta, variações do mesmo e-mail, e-mail descartável, WhatsApp repetido e mais de 3 cadastros por dia no mesmo aparelho e rede (`src/lib/server/teste/pessoa.ts`).
+- [ ] Painel do funil por criativo no admin. Os eventos da seção 10 já estão na página.
 - [ ] Verificação antirrobô no formulário. Hoje a proteção é o campo invisível, os limites por e-mail, WhatsApp, aparelho e rede, e o teto diário.
 - [ ] Teste completo, do anúncio à compra, em celular Android e iPhone, dentro do navegador do Instagram.
 

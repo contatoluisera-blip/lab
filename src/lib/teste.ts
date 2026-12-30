@@ -66,3 +66,28 @@ export interface TesteEstado {
   /** Hora do servidor: a tela conta o tempo por ela, não pelo relógio do aparelho. */
   agora: string;
 }
+
+// ── Admin ────────────────────────────────────────────────────────────────────
+/** Até onde a pessoa foi, na ordem do funil. */
+export const TESTE_FUNIL = [
+  { id: 'cadastrou', label: 'Só cadastrou' },
+  { id: 'andamento', label: 'Parou gerando' },
+  { id: 'falhou', label: 'Deu erro' },
+  { id: 'gerou', label: 'Gerou a imagem' },
+  { id: 'oferta', label: 'Viu a oferta' },
+  { id: 'pagamento', label: 'Abriu o pagamento' },
+  { id: 'assinou', label: 'Assinou' },
+] as const;
+export type TesteFunil = typeof TESTE_FUNIL[number]['id'];
+
+export interface LeadTeste {
+  em: string;
+  etapa: TesteFunil;
+  baixou: boolean;
+  plano: string | null;
+  perfil: string;
+  trava: string;
+  modo: 'ideia' | 'desenho' | null;
+  formato: string | null;
+  ideia: string;
+}

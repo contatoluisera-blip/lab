@@ -37,7 +37,7 @@ export default function PoliticaDePrivacidade() {
 
         <h2 className="text-xl font-semibold mt-6 text-white">6. Teste grátis</h2>
         <p className="text-gray-400 text-sm">
-          No teste grátis, coletamos nome, e-mail, WhatsApp (se você informar), as respostas do formulário e a ideia ou imagem enviada. Usamos esses dados para liberar um teste por pessoa e entender quem se interessa pela Creator Lab. As imagens enviadas e geradas no teste são apagadas depois de 7 dias, exceto a cópia que vai para a sua conta se você assinar. Só enviamos novidades por e-mail a quem marcou essa opção.
+          No teste grátis, coletamos nome, e-mail, WhatsApp (se você informar), as respostas do formulário e a ideia ou imagem enviada. Usamos esses dados para liberar um teste por pessoa e entender quem se interessa pela Creator Lab. Para evitar repetições, conferimos se o e-mail já tem conta e guardamos um código gerado a partir da rede e do navegador. Se você pedir a exclusão, fica só um registro sem nome de que o teste já foi usado. As imagens enviadas e geradas no teste são apagadas depois de 7 dias, exceto a cópia que vai para a sua conta se você assinar. Só enviamos novidades por e-mail a quem marcou essa opção.
         </p>
 
         <h2 className="text-xl font-semibold mt-6 text-white">7. Seus direitos</h2>

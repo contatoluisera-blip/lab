@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import { cookies } from 'next/headers';
 import { adminDb } from '@/lib/firebase/admin';
 import { HttpError } from '@/lib/server/auth';
+import { emailDescartavel, emailUnico, exigeSemConta, foneUnico, redeUnica } from '@/lib/server/teste/pessoa';
 import { TESTE_DIAS_ARQUIVO, TESTE_OFERTA, TesteEstado, TesteFormato } from '@/lib/teste';
 
 // Sessão do teste grátis: uma por e-mail (teste_sessoes/{hash do e-mail}). Só o servidor lê e grava:
@@ -59,6 +60,8 @@ const COOKIE_DIAS = 90;
 const PROMPT_PARADO_MS = 4 * 60_000;
 /** Cadastros por rede e por dia. Folgado: no celular, muita gente divide o mesmo endereço da operadora. */
 const POR_REDE_DIA = 20;
+/** Cadastros por dia do mesmo modelo de aparelho na mesma rede: segura quem limpa o navegador ou usa a aba anônima. */
+const POR_APARELHO_DIA = 3;
 
 export const agora = () => new Date().toISOString();
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -75,7 +78,7 @@ export function exigeAtivo() {
 
 export const sessoes = () => adminDb.collection('teste_sessoes') as admin.firestore.CollectionReference;
 export const limites = () => adminDb.collection('teste_limites') as admin.firestore.CollectionReference;
-export const idDoEmail = (email: string) => sha(email).slice(0, 32);
+export const idDoEmail = (email: string) => sha(emailUnico(email)).slice(0, 32);
 
 // ── Cookie da sessão ─────────────────────────────────────────────────────────
 async function gravaCookie(id: string, token: string) {
@@ -106,11 +109,11 @@ const jaComecou = (s: TesteSessao) => s.status !== 'liberada' && s.status !== 'f
 
 export interface Cadastro {
   email: string; nome: string; whatsapp: string | null; perfil: string; trava: string;
-  consentimento: 'granted' | 'denied'; ip: string | null;
+  consentimento: 'granted' | 'denied'; ip: string | null; navegador: string | null;
 }
 
 /**
- * Abre a sessão do teste: uma por e-mail, por aparelho e por WhatsApp.
+ * Abre a sessão do teste: uma por e-mail, por aparelho e por WhatsApp, e só para quem não tem conta.
  * Quem já começou só continua no mesmo aparelho, para ninguém ver o resultado de outra pessoa pelo e-mail.
  */
 export async function abreSessao(c: Cadastro) {
@@ -119,15 +122,21 @@ export async function abreSessao(c: Cadastro) {
   if (atual && atual.id === id) return { id, nova: false };
   const usou = new HttpError(409, 'ja_usou', 'O teste grátis é um por pessoa, e este já foi usado.');
   if (atual && jaComecou(atual.dados)) throw usou;
+  if (emailDescartavel(c.email)) throw new HttpError(400, 'email_descartavel', 'Use um e-mail seu, de verdade. E-mails temporários não liberam o teste.');
+  await exigeSemConta(c.email);
 
   const token = randomBytes(24).toString('hex');
   const ref = sessoes().doc(id);
-  const redeRef = c.ip ? limites().doc(`rede_${hoje()}_${sha(`${hoje()}:${c.ip}`).slice(0, 24)}`) : null;
-  const telRef = c.whatsapp ? limites().doc(`tel_${sha(c.whatsapp).slice(0, 32)}`) : null;
+  const dia = hoje();
+  const ip = c.ip && redeUnica(c.ip);
+  const redeRef = ip ? limites().doc(`rede_${dia}_${sha(`${dia}:${ip}`).slice(0, 24)}`) : null;
+  const aparelhoRef = ip && c.navegador ? limites().doc(`aparelho_${dia}_${sha(`${dia}:${ip}:${c.navegador}`).slice(0, 24)}`) : null;
+  const telRef = c.whatsapp ? limites().doc(`tel_${sha(foneUnico(c.whatsapp)).slice(0, 32)}`) : null;
 
   await adminDb.runTransaction(async (tx: admin.firestore.Transaction) => {
     const snap = await tx.get(ref);
     const rede = redeRef ? await tx.get(redeRef) : null;
+    const aparelho = aparelhoRef ? await tx.get(aparelhoRef) : null;
     const tel = telRef ? await tx.get(telRef) : null;
     const antes = snap.data() as TesteSessao | undefined;
     if (antes && jaComecou(antes)) throw usou;
@@ -136,6 +145,10 @@ export async function abreSessao(c: Cadastro) {
     if (!antes && total >= POR_REDE_DIA) {
       throw new HttpError(429, 'muitos_da_rede', 'Muitos testes saíram desta rede hoje. Tente amanhã ou use outra conexão.');
     }
+    const doAparelho = Number(aparelho?.data()?.total || 0);
+    if (!antes && doAparelho >= POR_APARELHO_DIA) {
+      throw new HttpError(429, 'muitos_do_aparelho', 'Este aparelho já liberou testes hoje. O teste grátis é um por pessoa.');
+    }
     const dados: Partial<TesteSessao> = {
       email: c.email, nome: c.nome, whatsapp: c.whatsapp, perfil: c.perfil, trava: c.trava,
       tokenHash: sha(token), consentimento: c.consentimento,
@@ -143,6 +156,7 @@ export async function abreSessao(c: Cadastro) {
     };
     tx.set(ref, dados, { merge: true });
     if (redeRef && !antes) tx.set(redeRef, { total: total + 1, em: agora() });
+    if (aparelhoRef && !antes) tx.set(aparelhoRef, { total: doAparelho + 1, em: agora() });
     if (telRef) tx.set(telRef, { sessao: id, em: agora() });
   });
   await gravaCookie(id, token);

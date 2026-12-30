@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 
     const consentimento = body.marketing?.consent === 'granted' ? 'granted' as const : 'denied' as const;
     const ip = req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
-    const sessao = await abreSessao({ email, nome, whatsapp: fone || null, perfil: perfil.id, trava: trava.id, consentimento, ip });
+    const sessao = await abreSessao({ email, nome, whatsapp: fone || null, perfil: perfil.id, trava: trava.id, consentimento, ip, navegador: req.headers.get('user-agent') });
 
     const novidades = body.novidades === true;
     await upsertLead({

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { AlertCircle, ArrowRight, Loader2, Mail, MessageCircle, User, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -8,7 +9,7 @@ import { marketingContext, track } from '@/lib/client/tracking';
 import { TESTE_PERFIS, TESTE_TRAVAS } from '@/lib/teste';
 import type { Rascunho } from './Entrada';
 import { Titulo, imagem } from './Visual';
-import { chama } from './cliente';
+import { ErroTeste, chama } from './cliente';
 import css from './pagina.module.css';
 
 /** 61999998888 → (61) 99999-8888, enquanto digita. */
@@ -32,6 +33,7 @@ export function Cadastro({ rascunho, aoLiberar, aoFechar }: { rascunho: Rascunho
   const [website, setWebsite] = useState(''); // armadilha para robôs: campo invisível
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
+  const [codigo, setCodigo] = useState('');
 
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null;
@@ -55,6 +57,7 @@ export function Cadastro({ rascunho, aoLiberar, aoFechar }: { rascunho: Rascunho
   const envia = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro('');
+    setCodigo('');
     if (nome.trim().length < 2 || !email.trim()) { setErro('Preencha seu nome e e-mail.'); return; }
     if (!perfil || !trava) { setErro('Responda as duas perguntas rápidas para liberar o teste.'); return; }
     if (!termos) { setErro('Aceite os termos e a política de privacidade para continuar.'); return; }
@@ -67,6 +70,7 @@ export function Cadastro({ rascunho, aoLiberar, aoFechar }: { rascunho: Rascunho
       else setErro('O teste foi liberado, mas a tela não abriu. Atualize a página.');
     } catch (err) {
       setErro((err as Error).message);
+      setCodigo(err instanceof ErroTeste ? err.code : '');
     } finally {
       setEnviando(false);
     }
@@ -105,7 +109,16 @@ export function Cadastro({ rascunho, aoLiberar, aoFechar }: { rascunho: Rascunho
 
         {erro && (
           <div role="alert" className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 flex items-start gap-2 text-red-300 text-sm">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> <span>{erro}</span>
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              {erro}
+              {['tem_conta', 'ja_usou', 'muitos_do_aparelho'].includes(codigo) && (
+                <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 font-semibold">
+                  {codigo === 'tem_conta' && <Link href="/login" className="py-1 text-brand-mint hover:underline">Entrar na minha conta</Link>}
+                  <Link href="/#planos" className="py-1 text-brand-mint hover:underline">Ver os planos</Link>
+                </p>
+              )}
+            </div>
           </div>
         )}
         <Button type="submit" disabled={enviando} className="w-full h-14 rounded-full text-base font-bold text-black shadow-[0_0_25px_rgba(16,185,129,0.25)] hover:brightness-110">

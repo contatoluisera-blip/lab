@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as admin from 'firebase-admin';
 import { Resend } from 'resend';
 import { adminDb } from '@/lib/firebase/admin';
+import type { LeadTeste } from '@/lib/teste';
 
 /**
  * Lead único por e-mail (coleção `leads`), com todas as origens e palavras-chave que já o trouxeram.
@@ -32,7 +33,7 @@ export function normalizeEmail(email: unknown) {
   return EMAIL.test(e) && e.length <= 254 ? e : null;
 }
 
-const leadId = (email: string) => createHash('sha256').update(email).digest('hex').slice(0, 32);
+export const leadId = (email: string) => createHash('sha256').update(email).digest('hex').slice(0, 32);
 
 export async function upsertLead(input: LeadInput) {
   const email = normalizeEmail(input.email);
@@ -85,10 +86,14 @@ export interface LeadRow {
   sources: string[];
   keywords: string[];
   campaign: string;
+  /** Anúncio que trouxe a pessoa (utm_content). */
+  ad: string;
   createdAt: string | null;
   lastSeenAt: string | null;
   marketingConsentAt: string | null;
   welcomeEmail: string | null;
+  /** Teste grátis: respostas e andamento (src/lib/server/teste/admin.ts). */
+  teste?: LeadTeste;
 }
 
 const isoDate = (v: any): string | null => {
@@ -103,6 +108,11 @@ function campaignOf(attribution: any) {
   const a = attribution?.last || attribution?.first || attribution;
   return [a?.utm_source, a?.utm_campaign].filter(Boolean).join(' / ').slice(0, 120);
 }
+
+const adOf = (attribution: any) => {
+  const a = attribution?.last || attribution?.first || attribution;
+  return typeof a?.utm_content === 'string' ? a.utm_content.slice(0, 120) : '';
+};
 
 /**
  * Todos os leads, sem repetir e-mail, do mais novo para o mais antigo. Junta o registro central (`leads`)
@@ -119,7 +129,7 @@ export async function listLeads(): Promise<(LeadRow & { preListIds: string[] })[
     if (!email) return;
     rows.set(email, {
       id: d.id, email, name: v.name || '', instagram: v.instagram || '', whatsapp: v.whatsapp || '',
-      sources: v.sources || [], keywords: v.keywords || [], campaign: campaignOf(v.lastAttribution || v.attribution),
+      sources: v.sources || [], keywords: v.keywords || [], campaign: campaignOf(v.lastAttribution || v.attribution), ad: adOf(v.lastAttribution || v.attribution),
       createdAt: isoDate(v.createdAt), lastSeenAt: isoDate(v.lastSeenAt), marketingConsentAt: isoDate(v.marketingConsentAt),
       welcomeEmail: v.welcomeEmail || null, preListIds: [],
     });
@@ -131,7 +141,7 @@ export async function listLeads(): Promise<(LeadRow & { preListIds: string[] })[
     if (!email) return;
     const at = isoDate(v.createdAt);
     const row = rows.get(email) ?? {
-      id: leadId(email), email, name: '', instagram: '', whatsapp: '', sources: [], keywords: [], campaign: '',
+      id: leadId(email), email, name: '', instagram: '', whatsapp: '', sources: [], keywords: [], campaign: '', ad: '',
       createdAt: at, lastSeenAt: at, marketingConsentAt: null, welcomeEmail: null, preListIds: [],
     };
     row.name ||= v.name || '';
