@@ -46,6 +46,11 @@ const replaceHint = (
   <p className="text-sm text-gray-400">Se o terminal disser que “creator-lab” já existe, rode antes <code className="text-gray-200">claude mcp remove creator-lab</code> e repita o comando.</p>
 );
 
+/** Página de conectores do Claude. O nome do menu muda entre versões; o endereço é o que a ajuda oficial indica. */
+const claudeConnectors = (
+  <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer" className="text-brand-mint underline underline-offset-4">página de conectores do Claude</a>
+);
+
 const steps = 'list-decimal space-y-2 pl-5 text-sm leading-relaxed text-gray-300';
 
 /** O que tem acesso à conta, os dois jeitos de conectar (login ou chave com prazo) e o que já foi aprovado. */
@@ -96,12 +101,13 @@ export function ConnectionView() {
             <div className="space-y-3">
               <h4 className="font-medium text-white">No Claude, pelo site ou aplicativo</h4>
               <ol className={steps}>
-                <li>Abra as configurações do Claude, entre em Conectores e escolha adicionar um conector personalizado.</li>
-                <li>Cole o endereço abaixo e clique em Conectar.</li>
-                <li>A Creator Lab abre. Confira a conta e clique em Permitir acesso.</li>
+                <li>Abra a {claudeConnectors}, clique em Adicionar e escolha o conector personalizado.</li>
+                <li>Cole o endereço abaixo e continue. Deixe as opções de entrada como o Claude sugerir e clique em Adicionar.</li>
+                <li>Clique em Conectar. A Creator Lab abre: confira a conta e clique em Permitir acesso.</li>
                 <li>Em uma conversa nova, peça: “Veja minha conta na Creator Lab”.</li>
               </ol>
               <CopyField value={`${origin}/api/mcp`} label="Endereço do conector. Ele não abre no navegador: só serve para colar no Claude." />
+              <p className="text-sm text-gray-400">Se o Claude avisar que não conseguiu concluir, feche as outras abas dele e comece de novo pelo site do Claude, no mesmo navegador em que você usa a Creator Lab. Conectado uma vez, vale também para o aplicativo.</p>
             </div>
           )}
           <div className="space-y-3">
@@ -122,14 +128,16 @@ export function ConnectionView() {
         <div className={cn(card, 'space-y-6')}>
           <div className="space-y-1">
             <h3 className="text-lg font-semibold text-white">Com uma chave temporária</h3>
-            <p className="max-w-2xl text-sm text-gray-400">Para um projeto rápido ou um programa seu. Você escolhe por quanto tempo ela vale, e depois disso ela para de funcionar sozinha. Serve no Claude Code e em programas; no site e no aplicativo de conversa do Claude, use o login.</p>
+            <p className="max-w-2xl text-sm text-gray-400">Para um projeto rápido ou um programa seu. Você escolhe por quanto tempo ela vale, e depois disso ela para de funcionar sozinha. {isLocal ? 'Serve no Claude Code e em programas.' : 'Serve no Claude Code, no site e no aplicativo do Claude e em programas.'}</p>
           </div>
           <ol className={steps}>
             <li>Dê um nome, escolha a validade e crie a chave.</li>
-            <li>Copie o comando pronto e cole no terminal. Se preferir, cole a mensagem pronta em uma conversa do Claude Code, e ele conecta para você.</li>
+            <li>No Claude Code, cole o comando pronto no terminal ou cole a mensagem pronta em uma conversa, e ele conecta para você.</li>
+            {!isLocal && <li>No site do Claude, abra a {claudeConnectors}, adicione um conector personalizado com o endereço {origin}/api/mcp, escolha a entrada por chave de API e cole só a chave. Se ele perguntar como enviar, escolha Authorization: Bearer.</li>}
             <li>Em uma conversa nova, peça: “Veja minha conta na Creator Lab”.</li>
             <li>Se quiser aprovar sem sair da conversa, ligue a aprovação no chat da chave e defina os limites de créditos.</li>
           </ol>
+          {!isLocal && <p className="max-w-2xl text-sm text-gray-400">Se o seu Claude é de equipe ou empresa, não cadastre a chave no conector da organização: todos usariam a sua conta e os seus créditos. Nesse caso, cada pessoa entra com o próprio login.</p>}
 
           {created && (
             <div className="space-y-3 rounded-2xl border border-brand-emerald/50 bg-black/30 p-4" role="status">
@@ -137,7 +145,7 @@ export function ConnectionView() {
               <CopyField value={codeCommand(origin, created.key)} label="Comando pronto para colar no terminal" />
               {replaceHint}
               <CopyField value={chatMessage(origin, created.key)} label="Mensagem pronta para colar em uma conversa do Claude Code" />
-              <CopyField value={created.key} label="Só a chave, para programas" secret />
+              <CopyField value={created.key} label={isLocal ? 'Só a chave, para programas' : 'Só a chave, para o site do Claude e para programas'} secret />
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="max-w-xl text-sm text-gray-400">Quem tiver esta chave usa a sua conta até ela vencer ou você cancelar. Colada em uma conversa, ela fica no histórico: por isso, prefira prazos curtos. Não mande em prints nem para outras pessoas.</p>
                 <Button size="sm" variant="outline" onClick={() => setCreated(null)}>Já copiei</Button>

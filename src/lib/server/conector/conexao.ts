@@ -40,9 +40,10 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Erro no formato que o protocolo manda responder ao programa. */
 export class OAuthError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  /** `reason`: o que não bateu. Fica só no nosso registro (ver `noteRefusal`), nunca na resposta. */
+  constructor(readonly code: string, message: string, readonly reason = '') { super(message); }
 }
-const badGrant = (message = 'Autorização inválida ou vencida. Conecte de novo.') => new OAuthError('invalid_grant', message);
+const badGrant = (message = 'Autorização inválida ou vencida. Conecte de novo.', reason = '') => new OAuthError('invalid_grant', message, reason);
 
 interface StoredCode {
   uid: string;
@@ -57,6 +58,18 @@ interface StoredCode {
   expiresAt: string;
   usedAt: string | null;
   connectionId: string | null;
+  /** Última recusa na troca deste código, para descobrir por que uma conexão não fechou. */
+  refusedAt?: string;
+  refusal?: string;
+}
+
+/**
+ * Anota na permissão o motivo de uma recusa. Sem isso, "o Claude não chamou" e "chamou e foi recusado" parecem iguais.
+ * Só grava se o pedido trouxer um código que existe: quem não recebeu uma permissão não escreve nada no banco.
+ */
+export async function noteRefusal(body: string, reason: string) {
+  const code = body.match(/cl_ac_[A-Za-z0-9_-]{43}/)?.[0];
+  if (code) await codes().doc(hashKey(code)).update({ refusedAt: iso(Date.now()), refusal: reason.slice(0, 120) }).catch(() => {});
 }
 
 /** O que o Claude manda na abertura de /conectar, conferido. Nada aqui depende de quem está logado. */
@@ -149,22 +162,26 @@ type Form = Record<string, string | undefined>;
 export async function exchangeCode(form: Form, base: string) {
   const { code = '', code_verifier: verifier = '' } = form;
   if (!CODE_FORMAT.test(code)) throw badGrant();
-  if (!VERIFIER_FORMAT.test(verifier)) throw badGrant();
   const ref = codes().doc(hashKey(code));
   const found = (await ref.get()).data() as StoredCode | undefined;
   if (!found) throw badGrant();
+  const wrong = [
+    (!VERIFIER_FORMAT.test(verifier) || createHash('sha256').update(verifier).digest('base64url') !== found.challenge) && 'prova',
+    found.clientId !== form.client_id && 'programa',
+    found.redirectUri !== form.redirect_uri && 'volta',
+    (found.resource !== resourceUrl(base) || !sameResource(form.resource, found.resource)) && 'endereço do conector',
+  ].filter(Boolean);
+  if (wrong.length) throw badGrant(undefined, `não bateu: ${wrong.join(', ')}`);
   const user = { uid: found.uid, email: found.email };
   await assertConnectorAccess(user);
-  if (!(await accountStillTrusts(found.uid, found.createdAt))) throw badGrant();
+  if (!(await accountStillTrusts(found.uid, found.createdAt))) throw badGrant(undefined, 'senha trocada ou conta bloqueada');
 
   const id = randomBytes(32).toString('hex');
   const result = await adminDb.runTransaction(async (tx: admin.firestore.Transaction) => {
     const data = (await tx.get(ref)).data() as StoredCode | undefined;
     if (!data) throw badGrant();
-    const proof = createHash('sha256').update(verifier).digest('base64url');
-    if (data.clientId !== form.client_id || data.redirectUri !== form.redirect_uri || proof !== data.challenge || data.resource !== resourceUrl(base) || !sameResource(form.resource, data.resource)) throw badGrant();
     if (data.usedAt) return { reused: data.connectionId };
-    if (Date.parse(data.expiresAt) <= Date.now()) throw badGrant();
+    if (Date.parse(data.expiresAt) <= Date.now()) throw badGrant(undefined, 'código vencido');
     const at = Date.now();
     const { stored, reply } = issue(id, {
       clientId: data.clientId, resource: data.resource, authorizedAt: data.createdAt, expiresAt: iso(at + CONNECTION_DAYS * DAY), access: [], refresh: [],
@@ -179,7 +196,7 @@ export async function exchangeCode(form: Form, base: string) {
   });
   if (!('reply' in result)) {
     if (result.reused) await dropConnection(found.uid, result.reused, 'código usado de novo');
-    throw badGrant();
+    throw badGrant(undefined, 'código usado de novo');
   }
   return result.reply;
 }
