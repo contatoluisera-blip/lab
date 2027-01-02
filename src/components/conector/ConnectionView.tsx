@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, KeyRound, X } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
-import { CONNECTOR_LIMITS, ConnectorKey, KEY_VALIDITY, KEY_VALIDITY_DEFAULT } from '@/lib/conector';
+import { CONNECTOR_LIMITS, ConnectorKey, KEY_RENEW_DAYS, KEY_VALIDITY, KEY_VALIDITY_DEFAULT, renewCode, renewPath } from '@/lib/conector';
 import { cn } from '@/lib/utils';
 import { card, useConnector, when } from './ConnectorProvider';
 import { KeyItem } from './KeyItem';
@@ -55,7 +56,7 @@ const steps = 'list-decimal space-y-2 pl-5 text-sm leading-relaxed text-gray-300
 
 /** O que tem acesso à conta, os dois jeitos de conectar (login ou chave com prazo) e o que já foi aprovado. */
 export function ConnectionView() {
-  const { keys, requests, busy, run } = useConnector();
+  const { keys, expired, requests, busy, run } = useConnector();
   const [name, setName] = useState('');
   const [hours, setHours] = useState<number>(KEY_VALIDITY_DEFAULT);
   const [created, setCreated] = useState<{ key: string; info: ConnectorKey } | null>(null);
@@ -83,6 +84,31 @@ export function ConnectionView() {
             <p className="max-w-2xl text-sm text-gray-400">Cada acesso só abre a sua conta e para de valer sozinho na data mostrada. Você pode tirar qualquer um na hora.</p>
           </div>
           <ul className={list}>{[...connections, ...apiKeys].map(k => <KeyItem key={k.id} item={k} />)}</ul>
+        </section>
+      )}
+
+      {expired.length > 0 && (
+        <section className="space-y-4" aria-labelledby="vencidas">
+          <div className="space-y-1">
+            <h2 id="vencidas" className="text-xl font-semibold text-white">Chaves vencidas</h2>
+            <p className="max-w-2xl text-sm text-gray-400">Não abrem mais a sua conta. Renovar põe a mesma chave para valer de novo, sem trocar nada no Claude. Depois de {KEY_RENEW_DAYS} dias, só criando outra.</p>
+          </div>
+          <ul className={list}>
+            {expired.map(k => (
+              <li key={k.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+                <KeyRound className="w-4 h-4 shrink-0 text-gray-500" />
+                <div className="flex-1 min-w-[12rem]">
+                  <p className="font-medium text-gray-200">{k.name}</p>
+                  <p className="text-sm text-gray-400">{k.prefix}… · venceu em {when(k.expiresAt)}</p>
+                </div>
+                <div className="ml-5 flex items-center gap-1 sm:ml-0">
+                  <Link href={renewPath(renewCode(k.id))} className="rounded-lg px-3 py-2 text-sm font-medium text-brand-mint hover:bg-white/10">Renovar</Link>
+                  <button type="button" disabled={!!busy} onClick={() => run(k.id, 'revoke', { action: 'revoke-key', id: k.id }, 'Não foi possível descartar a chave.')}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-gray-300 hover:bg-white/10 hover:text-white disabled:opacity-50"><X className="w-4 h-4" /> Descartar</button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
@@ -128,7 +154,7 @@ export function ConnectionView() {
         <div className={cn(card, 'space-y-6')}>
           <div className="space-y-1">
             <h3 className="text-lg font-semibold text-white">Com uma chave temporária</h3>
-            <p className="max-w-2xl text-sm text-gray-400">Para um projeto rápido ou um programa seu. Você escolhe por quanto tempo ela vale, e depois disso ela para de funcionar sozinha. {isLocal ? 'Serve no Claude Code e em programas.' : 'Serve no Claude Code, no site e no aplicativo do Claude e em programas.'}</p>
+            <p className="max-w-2xl text-sm text-gray-400">Para um projeto rápido ou um programa seu. Você escolhe por quanto tempo ela vale, e depois disso ela para de funcionar sozinha. Se precisar continuar, o Claude mostra o link para renovar. {isLocal ? 'Serve no Claude Code e em programas.' : 'Serve no Claude Code, no site e no aplicativo do Claude e em programas.'}</p>
           </div>
           <ol className={steps}>
             <li>Dê um nome, escolha a validade e crie a chave.</li>

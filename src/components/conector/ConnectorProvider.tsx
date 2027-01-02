@@ -17,6 +17,8 @@ export type Action = 'approve' | 'deny' | 'revoke' | 'create' | 'rule';
 interface ConnectorState {
   /** `null` enquanto carrega pela primeira vez. */
   keys: ConnectorKey[] | null;
+  /** Chaves vencidas que ainda dá para renovar. */
+  expired: ConnectorKey[];
   requests: ConnectorRequest[];
   references: ConnectorReference[];
   loadError: string;
@@ -39,6 +41,7 @@ export function useConnector() {
 export function ConnectorProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [keys, setKeys] = useState<ConnectorKey[] | null>(null);
+  const [expired, setExpired] = useState<ConnectorKey[]>([]);
   const [requests, setRequests] = useState<ConnectorRequest[]>([]);
   const [references, setReferences] = useState<ConnectorReference[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -47,8 +50,9 @@ export function ConnectorProvider({ children }: { children: React.ReactNode }) {
 
   const load = useCallback(async () => {
     try {
-      const { data } = await callTool<{ keys: ConnectorKey[]; requests: ConnectorRequest[]; references: ConnectorReference[] }>(API, { action: 'list' });
+      const { data } = await callTool<{ keys: ConnectorKey[]; expired: ConnectorKey[]; requests: ConnectorRequest[]; references: ConnectorReference[] }>(API, { action: 'list' });
       setKeys(data.keys);
+      setExpired(data.expired);
       setRequests(data.requests);
       setReferences(data.references);
       setLoadError('');
@@ -81,7 +85,7 @@ export function ConnectorProvider({ children }: { children: React.ReactNode }) {
     }
   }, [load]);
 
-  const value = useMemo(() => ({ keys, requests, references, loadError, actionError, busy, load, run }),
-    [keys, requests, references, loadError, actionError, busy, load, run]);
+  const value = useMemo(() => ({ keys, expired, requests, references, loadError, actionError, busy, load, run }),
+    [keys, expired, requests, references, loadError, actionError, busy, load, run]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

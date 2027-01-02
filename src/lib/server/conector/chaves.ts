@@ -2,7 +2,7 @@ import * as admin from 'firebase-admin';
 import { createHash, randomBytes } from 'crypto';
 import { adminDb, isAdminReady } from '@/lib/firebase/admin';
 import { AuthedUser, HttpError, isTeamMember } from '@/lib/server/auth';
-import { CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ChatApproval, ConnectorKey, KEY_VALIDITY } from '@/lib/conector';
+import { CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ChatApproval, ConnectorKey, KEY_RENEW_DAYS, KEY_VALIDITY, renewCode } from '@/lib/conector';
 
 /*
  * Acessos ao conector: chaves de API e conexões por login (ver `conexao.ts`), na mesma coleção, com a mesma regra de
@@ -41,8 +41,10 @@ export interface StoredKey {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
-  /** Só nas chaves: quando vence, pelo prazo escolhido ao criar. */
+  /** Só nas chaves: quando vence, pelo prazo escolhido ao criar ou ao renovar. */
   expiresAt?: string;
+  /** Só nas chaves: última renovação. */
+  renewedAt?: string;
   /** Só nas conexões por login. */
   login?: StoredLogin;
   /** Sem o campo = desligada (chaves criadas antes da aprovação no chat). */
@@ -64,6 +66,16 @@ export interface KeyCaller {
   chatSpentToday: number;
 }
 
+/**
+ * Chave certa, mas vencida. Não abre a conta: serve só para o conector explicar o que houve e mandar o link de
+ * renovar, em vez de sumir da conversa (ver `mcp.ts`).
+ */
+export class ExpiredKey extends HttpError {
+  constructor(readonly keyName: string, readonly expiredAt: string, readonly code16: string) {
+    super(401, 'expired_key', 'Esta chave venceu. Renove na Creator Lab.');
+  }
+}
+
 /** Protótipo: o conector funciona só para contas da equipe. Abrir para clientes = mudar só aqui. */
 export async function assertConnectorAccess(user: AuthedUser) {
   if (!(await isTeamMember(user))) throw new HttpError(403, 'connector_closed', 'O conector ainda está em teste e não foi liberado para a sua conta.');
@@ -78,7 +90,21 @@ export const isLive = (k: StoredKey) => {
   return !k.login || k.login.refresh.some(t => !t.usedAt && t.expiresAt > at) || k.login.access.some(t => t.expiresAt > at);
 };
 
-const publicKey = (id: string, k: StoredKey): ConnectorKey => ({ id, kind: k.login ? 'login' : 'key', name: k.name, prefix: k.prefix, expiresAt: expiresAt(k), createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, chatApproval: chatRule(k), chatSpentToday: chatSpentToday(k) });
+/** Chave vencida há pouco e não cancelada: a pessoa, logada, pode pôr para valer de novo. */
+const canRenew = (k: StoredKey) => {
+  const end = Date.parse(expiresAt(k));
+  return !k.login && !k.revokedAt && end <= Date.now() && end > Date.now() - KEY_RENEW_DAYS * 24 * HOUR_MS;
+};
+
+const validityHours = (k: StoredKey) => {
+  const hours = Math.round((Date.parse(expiresAt(k)) - Date.parse(k.renewedAt ?? k.createdAt)) / HOUR_MS);
+  return KEY_VALIDITY.find(v => v.hours === hours)?.hours ?? null;
+};
+
+const publicKey = (id: string, k: StoredKey): ConnectorKey => ({
+  id, kind: k.login ? 'login' : 'key', name: k.name, prefix: k.prefix, expiresAt: expiresAt(k), createdAt: k.createdAt, lastUsedAt: k.lastUsedAt,
+  chatApproval: chatRule(k), chatSpentToday: chatSpentToday(k), validityHours: k.login ? null : validityHours(k),
+});
 
 export async function listKeys(uid: string): Promise<ConnectorKey[]> {
   const snap = await keys().where('uid', '==', uid).get();
@@ -88,6 +114,57 @@ export async function listKeys(uid: string): Promise<ConnectorKey[]> {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/** Vencidas que ainda dá para renovar, da que venceu por último para a mais antiga. */
+export async function listExpiredKeys(uid: string): Promise<ConnectorKey[]> {
+  const snap = await keys().where('uid', '==', uid).get();
+  return snap.docs
+    .filter(d => canRenew(d.data() as StoredKey))
+    .map(d => publicKey(d.id, d.data() as StoredKey))
+    .sort((a, b) => b.expiresAt.localeCompare(a.expiresAt));
+}
+
+const readValidity = (rawHours: unknown) => {
+  const validity = KEY_VALIDITY.find(v => v.hours === rawHours);
+  if (!validity) throw new HttpError(400, 'bad_validity', 'Escolha por quanto tempo a chave vale.');
+  return validity.hours * HOUR_MS;
+};
+
+async function assertRoomForKey(uid: string) {
+  if ((await listKeys(uid)).filter(k => k.kind === 'key').length >= CONNECTOR_LIMITS.keys) {
+    throw new HttpError(429, 'too_many_keys', `Você já tem ${CONNECTOR_LIMITS.keys} chaves valendo. Cancele uma antes.`);
+  }
+}
+
+/** A chave do link de renovar, só entre as da própria pessoa. */
+export async function findKeyToRenew(uid: string, code: unknown) {
+  const missing = new HttpError(404, 'key_missing', `Não encontramos esta chave na sua conta. Ela pode ser de outra conta, ter sido cancelada ou ter vencido há mais de ${KEY_RENEW_DAYS} dias. Nesse caso, crie outra.`);
+  if (typeof code !== 'string' || !/^[a-f0-9]{16}$/.test(code)) throw missing;
+  const found = (await keys().where('uid', '==', uid).get()).docs.find(d => renewCode(d.id) === code);
+  const data = found?.data() as StoredKey | undefined;
+  if (!found || !data || data.login || !(isLive(data) || canRenew(data))) throw missing;
+  return { key: publicKey(found.id, data), live: isLive(data) };
+}
+
+/**
+ * Põe a mesma chave para valer de novo, com prazo novo: quem já conectou não precisa trocar nada no Claude.
+ * Chamada só pela tela, com o login da pessoa. Uma chave não renova a si mesma.
+ */
+export async function renewKey(uid: string, code: unknown, rawHours: unknown) {
+  const ms = readValidity(rawHours);
+  const { key, live } = await findKeyToRenew(uid, code);
+  if (live) return key; // dois cliques, ou já renovada em outra aba
+  await assertRoomForKey(uid);
+  const ref = keys().doc(key.id);
+  return adminDb.runTransaction(async (tx: admin.firestore.Transaction) => {
+    const data = (await tx.get(ref)).data() as StoredKey | undefined;
+    if (!data || data.uid !== uid || !canRenew(data)) throw new HttpError(409, 'key_changed', 'Esta chave mudou agora há pouco. Recarregue a página.');
+    const at = Date.now();
+    const change = { renewedAt: new Date(at).toISOString(), expiresAt: new Date(at + ms).toISOString() };
+    tx.update(ref, change);
+    return publicKey(ref.id, { ...data, ...change });
+  });
+}
+
 /**
  * Cria a chave e devolve o texto inteiro: é a única vez que ele existe fora das mãos da pessoa.
  * O texto são 32 bytes sorteados pelo gerador seguro do sistema (256 bits): não dá para adivinhar nem derivar de outra.
@@ -95,16 +172,13 @@ export async function listKeys(uid: string): Promise<ConnectorKey[]> {
 export async function createKey(user: AuthedUser, rawName: unknown, rawHours: unknown) {
   const name = (typeof rawName === 'string' ? rawName.replace(/\s+/g, ' ').trim() : '').slice(0, CONNECTOR_LIMITS.keyName);
   if (!name) throw new HttpError(400, 'missing_name', 'Dê um nome para a chave.');
-  const validity = KEY_VALIDITY.find(v => v.hours === rawHours);
-  if (!validity) throw new HttpError(400, 'bad_validity', 'Escolha por quanto tempo a chave vale.');
-  if ((await listKeys(user.uid)).filter(k => k.kind === 'key').length >= CONNECTOR_LIMITS.keys) {
-    throw new HttpError(429, 'too_many_keys', `Você já tem ${CONNECTOR_LIMITS.keys} chaves. Cancele uma para criar outra.`);
-  }
+  const ms = readValidity(rawHours);
+  await assertRoomForKey(user.uid);
   const key = PREFIX + randomBytes(32).toString('base64url');
   const at = Date.now();
   const data: StoredKey = {
     uid: user.uid, email: user.email, name, prefix: key.slice(0, PREFIX.length + 4),
-    createdAt: new Date(at).toISOString(), expiresAt: new Date(at + validity.hours * HOUR_MS).toISOString(), lastUsedAt: null, revokedAt: null,
+    createdAt: new Date(at).toISOString(), expiresAt: new Date(at + ms).toISOString(), lastUsedAt: null, revokedAt: null,
   };
   const id = hashKey(key);
   await keys().doc(id).create(data);
@@ -150,10 +224,13 @@ export async function requireKey(req: Request): Promise<KeyCaller> {
   const snap = await keys().doc(hashKey(key)).get();
   const data = snap.data() as StoredKey | undefined;
   if (!data || data.revokedAt || data.login) throw invalid;
-  // Só quem tem a chave certa chega aqui: dizer que venceu não ajuda quem está tentando adivinhar.
-  if (!isLive(data)) throw new HttpError(401, 'expired_key', 'Esta chave venceu. Crie outra na Creator Lab, em Conexão e segurança.');
   const user = { uid: data.uid, email: data.email };
   await assertConnectorAccess(user);
+  // Só quem tem a chave certa chega aqui: dizer que venceu não ajuda quem está tentando adivinhar.
+  if (!isLive(data)) {
+    if (canRenew(data)) throw new ExpiredKey(data.name, expiresAt(data), renewCode(snap.id));
+    throw new HttpError(401, 'expired_key', 'Esta chave venceu. Crie outra na Creator Lab, em Conexão e segurança.');
+  }
   return toCaller(snap, data, user);
 }
 

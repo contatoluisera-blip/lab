@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { HttpError, requireUser } from '@/lib/server/auth';
 import { errorResponse } from '@/lib/server/tool';
-import { assertConnectorAccess, createKey, listKeys, revokeKey, setChatApproval } from '@/lib/server/conector/chaves';
+import { assertConnectorAccess, createKey, findKeyToRenew, listExpiredKeys, listKeys, renewKey, revokeKey, setChatApproval } from '@/lib/server/conector/chaves';
 import { addReference, listReferences, publicReference, removeReference } from '@/lib/server/conector/referencias';
 import { withResults } from '@/lib/server/conector/resultados';
 import { approveRequest, denyRequest, denyRequestsOfKey, listRequests } from '@/lib/server/conector/pedidos';
@@ -22,13 +22,17 @@ export async function POST(req: Request) {
 
     switch (body?.action) {
       case 'list': {
-        const [keys, requests, references] = await Promise.all([
-          listKeys(user.uid), listRequests(user.uid).then(withResults), listReferences(user.uid),
+        const [keys, expired, requests, references] = await Promise.all([
+          listKeys(user.uid), listExpiredKeys(user.uid), listRequests(user.uid).then(withResults), listReferences(user.uid),
         ]);
-        return reply({ keys, requests, references: references.map(publicReference) });
+        return reply({ keys, expired, requests, references: references.map(publicReference) });
       }
       case 'create-key':
         return reply(await createKey(user, body.name, body.hours));
+      case 'find-key':
+        return reply(await findKeyToRenew(user.uid, body.code));
+      case 'renew-key':
+        return reply({ key: await renewKey(user.uid, body.code, body.hours) });
       case 'revoke-key':
         await revokeKey(user.uid, body.id);
         await denyRequestsOfKey(user.uid, body.id);

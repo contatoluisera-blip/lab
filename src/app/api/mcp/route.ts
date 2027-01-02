@@ -1,5 +1,6 @@
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { HttpError } from '@/lib/server/auth';
+import { ExpiredKey } from '@/lib/server/conector/chaves';
 import { requireCaller } from '@/lib/server/conector/conexao';
 import { SCOPE, baseUrl, resourceMetadataUrl } from '@/lib/server/conector/endereco';
 import { buildConnector } from '@/lib/server/conector/mcp';
@@ -16,8 +17,9 @@ async function handle(req: Request) {
     return new Response(null, { status: 303, headers: { Location: `${baseUrl(req)}/dashboard/conector/conexao#conectar`, 'Cache-Control': 'no-store' } });
   }
   try {
-    const caller = await requireCaller(req);
-    const handler = createMcpHandler(() => buildConnector(caller, baseUrl(req)), {
+    // Chave vencida não abre nada, mas o conector responde: é assim que a conversa recebe o link de renovar.
+    const access = await requireCaller(req).catch(e => { if (e instanceof ExpiredKey) return e; throw e; });
+    const handler = createMcpHandler(() => buildConnector(access, baseUrl(req)), {
       onerror: e => console.error('[conector] protocolo:', e.message),
     });
     return await handler.fetch(req);

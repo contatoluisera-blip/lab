@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
       { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
     ];
     return [
-      { source: '/conectar', headers: [...noFrame, { key: 'Referrer-Policy', value: 'no-referrer' }] },
+      { source: '/conectar/:path*', headers: [...noFrame, { key: 'Referrer-Policy', value: 'no-referrer' }] },
       { source: '/dashboard/conector/:path*', headers: noFrame },
     ];
   },

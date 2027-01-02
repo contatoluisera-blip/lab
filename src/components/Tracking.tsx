@@ -46,10 +46,13 @@ function loadTags() {
   }
 }
 
+/** Permitir um acesso ou renovar uma chave. */
+const isConnect = (path: string) => path === '/conectar' || path.startsWith('/conectar/');
+
 /** Permissão do conector: o endereço leva os dados do pedido de acesso, que não podem ir para a medição. Vale também no login que volta para ela. */
 function isPrivate() {
   const { pathname, search } = window.location;
-  return pathname === '/conectar' || (pathname === '/login' && (new URLSearchParams(search).get('next') || '').startsWith('/conectar'));
+  return isConnect(pathname) || (pathname === '/login' && (new URLSearchParams(search).get('next') || '').startsWith('/conectar'));
 }
 
 function pageView(path: string) {
@@ -89,7 +92,7 @@ export function Tracking() {
   }, [pathname]);
 
   // Sem IDs configurados não há o que consentir; nada é exibido.
-  if ((!PIXEL_ID && !GA4_ID) || consent !== null || pathname === '/conectar') return null;
+  if ((!PIXEL_ID && !GA4_ID) || consent !== null || isConnect(pathname)) return null;
 
   return (
     <div className="fixed bottom-4 inset-x-4 md:left-auto md:right-6 md:max-w-md z-[60] rounded-2xl border border-white/10 bg-[#0b0f0d]/95 backdrop-blur p-4 shadow-2xl">

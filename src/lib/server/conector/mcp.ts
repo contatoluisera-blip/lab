@@ -1,17 +1,17 @@
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import sharp from 'sharp';
-import { McpServer } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, ClientCapabilities, InputRequiredResult, McpServer, ServerContext, ToolAnnotations, inputRequired, inputResponse } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { adminDb, adminStorage } from '@/lib/firebase/admin';
 import { HttpError } from '@/lib/server/auth';
 import { getAccountState } from '@/lib/accountState';
 import { BRAND_FONTS, LETTERING_ROLES } from '@/lib/brand';
-import { CONNECTOR_LIMITS, ConnectorRequest, REFERENCE_TYPES, chatApprovalBlock, configLabel } from '@/lib/conector';
+import { CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ConnectorRequest, REFERENCE_TYPES, chatApprovalBlock, configLabel, renewPath } from '@/lib/conector';
 import { GEN_MODELS, GEN_TERMS_VERSION, GenConfig, GenKind, GenMode, GenModel, STATUS_LABEL, getModel, maxImagesFor, minCredits, normalizeConfig, optionsFor, quote } from '@/lib/generation';
 import type { StoredJob } from '@/lib/server/generation/queue';
 import { listBrandKits } from '@/lib/server/montagem/brand';
 import { CARD_ERROR, CARD_HTML, CARD_META, CARD_MIME, CARD_RESOURCE_META, CARD_URI, CardData } from './cartao';
-import type { KeyCaller } from './chaves';
+import { ExpiredKey, KeyCaller } from './chaves';
 import { approveFromCard, createRequest, denyFromCard, listRequests, readRequest, requestImagePaths } from './pedidos';
 import { listReferences, readReference, startUpload } from './referencias';
 import { currentJobs } from './resultados';
@@ -36,6 +36,7 @@ Como trabalhar:
 5. Quem aprova é a pessoa. Nunca clique em Aprovar por ela, na conversa ou num navegador que você controla, e nunca use as ferramentas cartao_*: elas são do cartão.
 6. Depois que ela disser que aprovou, use ver_pedido. Não fique consultando em sequência: imagem leva cerca de um minuto e vídeo leva alguns minutos.
 7. Nunca diga que algo foi gerado, aprovado ou cobrado sem ter visto isso em ver_pedido.
+8. Se uma ferramenta responder que a chave venceu, mostre à pessoa o link de renovar que veio na resposta. Quem renova é ela, logada. Depois que ela disser que renovou, chame a mesma ferramenta de novo: a chave continua a mesma e não é preciso reconectar.
 
 Escreva os prompts em inglês, com a cena descrita em detalhe. Textos que aparecem na imagem ficam no idioma pedido.`;
 
@@ -194,18 +195,53 @@ async function cardData(caller: KeyCaller, baseUrl: string, r: ConnectorRequest,
   return { ...card, estado: 'pronto', mensagem: null, arquivos };
 }
 
-/** Um servidor por requisição, já amarrado à conta da chave. `baseUrl`: endereço da Creator Lab nos links. */
-export function buildConnector(caller: KeyCaller, baseUrl: string) {
+/** Sem conta nenhuma: o que as ferramentas enxergariam se uma chave vencida chegasse até elas. */
+const NOBODY: KeyCaller = { user: { uid: '', email: null }, keyId: '', keyName: '', chatApproval: CHAT_APPROVAL_DEFAULT, chatSpentToday: 0 };
+
+/** Resposta de toda ferramenta quando a chave venceu: pede ao Claude para abrir a tela de renovar ou, se ele não sabe, manda o link. */
+const askToRenew = (key: ExpiredKey, baseUrl: string, fromCard: boolean) => async (ctx: ServerContext): Promise<Result | InputRequiredResult> => {
+  const link = `${baseUrl}${renewPath(key.code16)}`;
+  const since = new Date(key.expiredAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const answer = inputResponse(ctx.mcpReq.inputResponses, 'renovar');
+  const can = (ctx.mcpReq.envelope as Record<string, ClientCapabilities | undefined> | undefined)?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation?.url;
+  // O Claude só abre endereço https; no site de teste deste computador, vai o link no texto.
+  if (!fromCard && answer.kind === 'missing' && can && link.startsWith('https://')) {
+    return inputRequired({ inputRequests: { renovar: inputRequired.elicitUrl({ url: link, message: `A chave “${key.keyName}” da Creator Lab venceu em ${since}. Abra a Creator Lab para renovar e depois volte aqui.` }) } });
+  }
+  const opened = answer.kind === 'elicit' && answer.action === 'accept';
+  return {
+    content: [
+      { type: 'text', text: `A chave “${key.keyName}” da Creator Lab venceu em ${since}${opened ? ' e ainda não foi renovada' : ''}. Para renovar, abra ${link}` },
+      { type: 'text', text: 'Nada foi feito nem cobrado. Mostre este link à pessoa: ela entra na conta dela, escolhe o novo prazo e clica em Renovar. Não abra nem clique por ela. Quando ela disser que renovou, chame esta ferramenta de novo: a chave continua a mesma.' },
+    ],
+    isError: true, _meta: { [CARD_ERROR]: true },
+  };
+};
+
+interface ToolInfo { title: string; description: string; annotations: ToolAnnotations; _meta?: Record<string, unknown> }
+
+/**
+ * Um servidor por requisição, já amarrado à conta da chave. `baseUrl`: endereço da Creator Lab nos links.
+ * Com a chave vencida, as ferramentas aparecem, mas nenhuma roda: todas respondem com `askToRenew`.
+ */
+export function buildConnector(access: KeyCaller | ExpiredKey, baseUrl: string) {
+  const expired = access instanceof ExpiredKey ? access : null;
+  const caller = access instanceof ExpiredKey ? NOBODY : access;
   const { uid } = caller.user;
   const page = `${baseUrl}/dashboard/conector`;
   const server = new McpServer({ name: 'creator-lab', title: 'Creator Lab', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const reads = { readOnlyHint: true, openWorldHint: false };
   const card = async (r: ConnectorRequest, full = false) => cardData(caller, baseUrl, r, full);
+  const tool = <A extends z.ZodObject>(name: string, config: ToolInfo & { inputSchema: A }, run: (args: z.infer<A>) => Promise<Result>) => {
+    const info: ToolInfo & { inputSchema: z.ZodObject } = config;
+    const blocked = expired && askToRenew(expired, baseUrl, name.startsWith('cartao_'));
+    return server.registerTool(name, info, async (args, ctx) => (blocked ? blocked(ctx) : run(args as z.infer<A>)));
+  };
 
   server.registerResource('pedido', CARD_URI, { title: 'Pedido na Creator Lab', description: 'Cartão em que a pessoa aprova ou recusa um pedido.', mimeType: CARD_MIME, _meta: CARD_RESOURCE_META },
     async uri => ({ contents: [{ uri: uri.href, mimeType: CARD_MIME, text: CARD_HTML, _meta: CARD_RESOURCE_META }] }));
 
-  server.registerTool('ver_conta', {
+  tool('ver_conta', {
     title: 'Ver conta',
     description: 'Plano, créditos disponíveis, gerações em andamento e pedidos esperando aprovação.',
     inputSchema: z.object({}),
@@ -227,7 +263,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     });
   }));
 
-  server.registerTool('ver_id_visual', {
+  tool('ver_id_visual', {
     title: 'Ver ID Visual',
     description: 'Marcas salvas na conta: cores, fonte e letterings. Leia antes de criar algo para uma marca.',
     inputSchema: z.object({}),
@@ -244,7 +280,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     });
   }));
 
-  server.registerTool('listar_modelos', {
+  tool('listar_modelos', {
     title: 'Listar modelos',
     description: 'Modelos de imagem ou de vídeo, com as opções que cada um aceita e o menor preço em créditos.',
     inputSchema: z.object({ tipo: z.enum(['imagem', 'video']) }),
@@ -255,7 +291,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     return text({ modelos: usable.map(describeModel) });
   }));
 
-  server.registerTool('orcar_geracao', {
+  tool('orcar_geracao', {
     title: 'Orçar geração',
     description: 'Preço exato em créditos de uma imagem ou vídeo. Não cria pedido e não cobra.',
     inputSchema: z.object({ ...configShape, com_imagem_de_referencia: z.boolean().optional() }),
@@ -266,7 +302,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     return text({ modelo: model.name, configuracao: config, creditos: quote(model, config, mode).credits, saldo: getAccountState(profile).credits });
   }));
 
-  server.registerTool('pedir_geracao', {
+  tool('pedir_geracao', {
     title: 'Pedir geração',
     description: 'Cria um pedido de imagem ou vídeo e mostra um cartão na conversa. Não gera e não cobra: isso só acontece quando a pessoa aprova, no cartão ou na Creator Lab. Devolve também o link de aprovação.',
     inputSchema: z.object({
@@ -298,7 +334,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     return result;
   }));
 
-  server.registerTool('ver_pedido', {
+  tool('ver_pedido', {
     title: 'Ver pedido',
     description: 'Situação de um pedido: esperando aprovação, gerando, pronto (com prévia e link) ou recusado.',
     inputSchema: z.object({ pedido: z.string().describe('Id devolvido por pedir_geracao.') }),
@@ -339,7 +375,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
   };
   const cardDecision = z.object({ pedido: z.string(), codigo: z.string().describe('Código que só o cartão conhece.') });
 
-  server.registerTool('cartao_situacao', {
+  tool('cartao_situacao', {
     title: 'Situação no cartão',
     description: 'Uso exclusivo do cartão de aprovação. Para consultar um pedido, use ver_pedido.',
     inputSchema: z.object({ pedido: z.string() }),
@@ -347,7 +383,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     _meta: forCard,
   }, guard(async ({ pedido }: { pedido: string }) => cardReply(await readRequest(uid, pedido))));
 
-  server.registerTool('cartao_aprovar', {
+  tool('cartao_aprovar', {
     title: 'Aprovar e gerar',
     description: 'Uso exclusivo do cartão, quando a pessoa clica em Aprovar. Cobra créditos. Exige um código que só o cartão tem: não chame.',
     inputSchema: cardDecision,
@@ -356,7 +392,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     _meta: { ...forCard, 'anthropic/requiresUserInteraction': true },
   }, guard(async ({ pedido, codigo }: { pedido: string; codigo: string }) => cardReply(await approveFromCard(caller, pedido, codigo))));
 
-  server.registerTool('cartao_recusar', {
+  tool('cartao_recusar', {
     title: 'Recusar pedido',
     description: 'Uso exclusivo do cartão, quando a pessoa clica em Recusar. Exige um código que só o cartão tem: não chame.',
     inputSchema: cardDecision,
@@ -367,7 +403,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     return cardReply(await readRequest(uid, pedido));
   }));
 
-  server.registerTool('ver_referencias', {
+  tool('ver_referencias', {
     title: 'Ver referências',
     description: 'Imagens que a pessoa enviou, pela página da Creator Lab ou pela conversa, da mais nova para a mais antiga. Mostra as primeiras para você ver o que há nelas.',
     inputSchema: z.object({ mostrar: z.number().int().min(0).max(6).optional().describe('Quantas imagens mostrar. Padrão: 3.') }),
@@ -384,7 +420,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     return result;
   }));
 
-  server.registerTool('enviar_referencia', {
+  tool('enviar_referencia', {
     title: 'Enviar referência',
     description: 'Prepara o envio de uma imagem que a pessoa mandou na conversa (um arquivo que você consegue ler). Devolve um comando para você rodar e o id da referência. Só serve se você roda comandos no computador dela; se não, peça que ela suba a imagem na página da Creator Lab.',
     inputSchema: z.object({
@@ -403,7 +439,7 @@ export function buildConnector(caller: KeyCaller, baseUrl: string) {
     });
   }));
 
-  server.registerTool('ver_biblioteca', {
+  tool('ver_biblioteca', {
     title: 'Ver biblioteca',
     description: 'Últimas imagens ou vídeos prontos na conta, com link. O id de uma imagem serve de referência em pedir_geracao.',
     inputSchema: z.object({

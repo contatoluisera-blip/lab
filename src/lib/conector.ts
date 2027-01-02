@@ -37,6 +37,8 @@ export const KEY_VALIDITY = [
   { hours: 24 * 90, label: '90 dias' },
 ] as const;
 export const KEY_VALIDITY_DEFAULT = 24 * 7;
+/** Até quantos dias depois de vencer a pessoa ainda pode renovar a mesma chave. Depois disso, só criando outra. */
+export const KEY_RENEW_DAYS = 30;
 
 /** Regra de aprovação no chat, uma por chave. Só muda na tela, com o login da pessoa. */
 export interface ChatApproval {
@@ -86,7 +88,14 @@ export interface ConnectorKey {
   chatApproval: ChatApproval;
   /** Créditos já aprovados no chat hoje por esta chave. */
   chatSpentToday: number;
+  /** Último prazo escolhido, em horas. `null` se não for um dos prazos da lista. Só nas chaves. */
+  validityHours: number | null;
 }
+
+/** Endereço da tela em que a pessoa renova uma chave vencida. O código só diz qual é a chave: não dá acesso a nada. */
+export const renewPath = (code: string) => `/conectar/renovar?chave=${code}`;
+/** Começo do id da chave, que já é um resumo sem volta do texto dela. */
+export const renewCode = (id: string) => id.slice(0, 16);
 
 /**
  * pending: esperando a pessoa · approving: aprovado, sendo cobrado agora · approved: virou geração
