@@ -8,12 +8,12 @@ import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/aut
 import { auth } from '@/lib/firebase';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { internalPath } from '@/lib/client/internalPath';
 
-/** Volta para a página de origem (?next=/aula), só caminhos internos; senão, o painel. */
+/** Volta para a página de origem (?next=/aula), só dentro da Creator Lab; senão, o painel. */
 function nextPath() {
   if (typeof window === 'undefined') return '/dashboard';
-  const next = new URLSearchParams(window.location.search).get('next') || '';
-  return next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
+  return internalPath(new URLSearchParams(window.location.search).get('next') || '', window.location.origin) || '/dashboard';
 }
 
 export default function LoginPage() {
