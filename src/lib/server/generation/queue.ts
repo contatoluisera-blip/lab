@@ -67,6 +67,8 @@ export interface StoredJob extends GenJob {
   providerMessage?: string | null;
   /** Custo real na OpenRouter (US$), quando informado. */
   providerCostUsd?: number | null;
+  /** Pedido feito por fora da tela (conector do Claude) e aprovado pela pessoa. Sem o campo = feito na tela. */
+  origin?: { type: 'connector'; requestId: string; keyId: string } | null;
 }
 
 /** Id em ordem de criação: permite listar as gerações de alguém pela ordem sem índice composto. */

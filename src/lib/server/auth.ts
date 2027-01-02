@@ -38,12 +38,17 @@ export async function requireUser(req: Request): Promise<AuthedUser> {
   }
 }
 
+/** Se a conta é da equipe: superadmin ou presente na coleção `admins`. */
+export async function isTeamMember(user: AuthedUser): Promise<boolean> {
+  if (!user.email) return false;
+  if (user.email === SUPERADMIN_EMAIL) return true;
+  return (await adminDb.collection('admins').doc(user.email).get()).exists;
+}
+
 /** Exige usuário logado E presente na coleção `admins` (ou o superadmin). */
 export async function requireAdmin(req: Request): Promise<AuthedUser> {
   const user = await requireUser(req);
   if (!user.email) throw new HttpError(403, 'forbidden', 'Acesso restrito.');
-  if (user.email === SUPERADMIN_EMAIL) return user;
-  const snap = await adminDb.collection('admins').doc(user.email).get();
-  if (!snap.exists) throw new HttpError(403, 'forbidden', 'Acesso restrito à equipe.');
+  if (!(await isTeamMember(user))) throw new HttpError(403, 'forbidden', 'Acesso restrito à equipe.');
   return user;
 }

@@ -1,0 +1,54 @@
+import { NextResponse } from 'next/server';
+import { HttpError, requireUser } from '@/lib/server/auth';
+import { errorResponse } from '@/lib/server/tool';
+import { assertConnectorAccess, createKey, listKeys, revokeKey, setChatApproval } from '@/lib/server/conector/chaves';
+import { addReference, listReferences, publicReference, removeReference } from '@/lib/server/conector/referencias';
+import { withResults } from '@/lib/server/conector/resultados';
+import { approveRequest, denyRequest, denyRequestsOfKey, listRequests } from '@/lib/server/conector/pedidos';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Tela do conector: chaves, referências, pedidos esperando aprovação e resultados.
+ * Exige o login da pessoa (token do Firebase). Uma chave de API não passa daqui, então não liga a própria aprovação
+ * no chat nem aumenta os próprios limites.
+ */
+export async function POST(req: Request) {
+  try {
+    const user = await requireUser(req);
+    await assertConnectorAccess(user);
+    const body = await req.json().catch(() => ({}));
+    const reply = (data: unknown) => NextResponse.json({ success: true, data });
+
+    switch (body?.action) {
+      case 'list': {
+        const [keys, requests, references] = await Promise.all([
+          listKeys(user.uid), listRequests(user.uid).then(withResults), listReferences(user.uid),
+        ]);
+        return reply({ keys, requests, references: references.map(publicReference) });
+      }
+      case 'create-key':
+        return reply(await createKey(user, body.name, body.hours));
+      case 'revoke-key':
+        await revokeKey(user.uid, body.id);
+        await denyRequestsOfKey(user.uid, body.id);
+        return reply({ revoked: true });
+      case 'set-approval':
+        return reply({ chatApproval: await setChatApproval(user.uid, body.id, body) });
+      case 'approve':
+        return reply({ request: await approveRequest(user, body.id) });
+      case 'deny':
+        await denyRequest(user.uid, body.id);
+        return reply({ denied: true });
+      case 'add-reference':
+        return reply({ reference: await addReference(user.uid, body.path, body.name) });
+      case 'remove-reference':
+        await removeReference(user.uid, body.id);
+        return reply({ removed: true });
+      default:
+        throw new HttpError(400, 'bad_action', 'Pedido inválido.');
+    }
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
