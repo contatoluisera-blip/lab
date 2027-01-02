@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { CONNECTOR_LIMITS, ConnectorKey, KEY_RENEW_DAYS, KEY_VALIDITY, KEY_VALIDITY_DEFAULT, renewCode, renewPath } from '@/lib/conector';
 import { cn } from '@/lib/utils';
+import { AccountLimitBox } from './AccountLimitBox';
 import { card, useConnector, when } from './ConnectorProvider';
 import { KeyItem } from './KeyItem';
 
@@ -56,7 +57,7 @@ const steps = 'list-decimal space-y-2 pl-5 text-sm leading-relaxed text-gray-300
 
 /** O que tem acesso à conta, os dois jeitos de conectar (login ou chave com prazo) e o que já foi aprovado. */
 export function ConnectionView() {
-  const { keys, expired, requests, busy, run } = useConnector();
+  const { keys, expired, requests, limit, busy, run } = useConnector();
   const [name, setName] = useState('');
   const [hours, setHours] = useState<number>(KEY_VALIDITY_DEFAULT);
   const [created, setCreated] = useState<{ key: string; info: ConnectorKey } | null>(null);
@@ -84,6 +85,7 @@ export function ConnectionView() {
             <p className="max-w-2xl text-sm text-gray-400">Cada acesso só abre a sua conta e para de valer sozinho na data mostrada. Você pode tirar qualquer um na hora.</p>
           </div>
           <ul className={list}>{[...connections, ...apiKeys].map(k => <KeyItem key={k.id} item={k} />)}</ul>
+          {limit && <AccountLimitBox account={limit} />}
         </section>
       )}
 
@@ -205,7 +207,7 @@ export function ConnectionView() {
           <ul className={list}>
             {approved.map(r => (
               <li key={r.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3.5 text-sm">
-                <p className="flex-1 min-w-[14rem] text-gray-200">{r.modelName}, {r.credits} créditos</p>
+                <p className="flex-1 min-w-[14rem] text-gray-200">{r.modelName}, {r.free ? 'primeiro uso grátis' : `${r.credits} créditos`}</p>
                 <p className="text-gray-400">{r.keyName}</p>
                 <p className="w-40 text-gray-400">{r.approvedVia === 'chat' ? 'aprovado no chat' : 'aprovado na Creator Lab'}</p>
                 <p className="text-gray-400">{when(r.decidedAt || r.createdAt)}</p>

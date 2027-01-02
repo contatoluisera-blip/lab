@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { GenConfig, GenKind, GenMode, GenStatus } from './generation';
+import type { ToolId } from './planConfig';
 
 export const CONNECTOR_LIMITS = {
   /** Chaves ativas por conta. */
@@ -26,7 +27,13 @@ export const CONNECTOR_LIMITS = {
   /** Maiores limites de créditos que a pessoa pode escolher para a aprovação no chat. */
   chatPerRequest: 500,
   chatPerDay: 2000,
+  /** Consultas por minuto de uma conta, somando todas as conexões: as da conversa e as que o cartão faz sozinho. */
+  callsPerMinute: 60,
+  cardCallsPerMinute: 120,
 };
+
+/** Teto da conta na aprovação no chat, somando todas as conexões, até a pessoa escolher outro. */
+export const ACCOUNT_PER_DAY_DEFAULT = 200;
 
 /** Prazos que a pessoa pode escolher ao criar uma chave. Toda chave vence: não existe a opção "para sempre". */
 export const KEY_VALIDITY = [
@@ -52,11 +59,21 @@ export interface ChatApproval {
 /** Desligada até a pessoa ligar. Os valores são a sugestão que a tela mostra. */
 export const CHAT_APPROVAL_DEFAULT: ChatApproval = { enabled: false, perRequest: 50, perDay: 200 };
 
-/** Por que este pedido não pode ser aprovado no chat. `null` = pode. */
-export function chatApprovalBlock(rule: ChatApproval, spentToday: number, credits: number): string | null {
+/** Teto da conta inteira: vale junto com o de cada conexão, para várias conexões não somarem limites. */
+export interface AccountLimit {
+  perDay: number;
+  /** Créditos já aprovados no chat hoje, por todas as conexões, inclusive as que já foram tiradas. */
+  spentToday: number;
+}
+
+/** Por que este pedido não pode ser aprovado no chat. `null` = pode. `credits`: o que vai ser cobrado (0 no uso grátis). */
+export function chatApprovalBlock(rule: ChatApproval, spentToday: number, credits: number, account: AccountLimit): string | null {
   if (!rule.enabled) return 'A aprovação no chat está desligada para esta conexão.';
   if (credits > rule.perRequest) return `Este pedido passa do seu limite de ${rule.perRequest} créditos por pedido no chat.`;
   if (spentToday + credits > rule.perDay) return `Este pedido passa do seu limite de ${rule.perDay} créditos por dia no chat. Hoje você já aprovou ${spentToday}.`;
+  if (account.spentToday + credits > account.perDay) {
+    return `Este pedido passa do limite da sua conta, de ${account.perDay} créditos por dia no chat, somando todas as conexões. Hoje você já aprovou ${account.spentToday}.`;
+  }
   return null;
 }
 
@@ -108,6 +125,8 @@ export interface ConnectorRequest {
   keyName: string;
   status: ConnectorRequestStatus;
   kind: GenKind;
+  /** Ferramenta que cobra: é ela que diz se o pedido cai no primeiro uso grátis. */
+  tool: ToolId;
   mode: GenMode;
   modelName: string;
   prompt: string;
@@ -120,6 +139,8 @@ export interface ConnectorRequest {
   jobId: string | null;
   /** Onde a pessoa aprovou. `null` enquanto não há aprovação. */
   approvedVia: 'screen' | 'chat' | null;
+  /** Aprovado como primeiro uso grátis: nada foi cobrado. */
+  free: boolean;
   createdAt: string;
   decidedAt: string | null;
   expiresAt: string;

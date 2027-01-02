@@ -5,7 +5,7 @@ import { AuthedUser, HttpError } from '@/lib/server/auth';
 import { createGeneration, prepareGeneration } from '@/lib/server/generation/create';
 import { newJobId } from '@/lib/server/generation/queue';
 import { CONNECTOR_LIMITS, ConnectorRequest, ConnectorRequestStatus, chatApprovalBlock } from '@/lib/conector';
-import { KeyCaller, StoredKey, chatRule, chatSpentToday, isLive, keys, today } from './chaves';
+import { KeyCaller, StoredKey, accountLimit, chatRule, chatSpentToday, isLive, keys, today } from './chaves';
 
 /*
  * Pedidos de geração feitos pelo conector. Nascem `pending` e não cobram nada. Há dois caminhos para cobrar:
@@ -21,9 +21,15 @@ const now = () => new Date().toISOString();
 /** Aprovado e parado há mais que isto: a função caiu no meio. */
 const APPROVING_STALE_MS = 2 * 60_000;
 /** Erros que a pessoa resolve e tenta de novo: o pedido continua esperando. */
-const RETRYABLE = new Set(['no_credits', 'payment_issue', 'no_subscription', 'no_access', 'terms_required', 'too_many_active']);
+const RETRYABLE = new Set(['no_credits', 'payment_issue', 'no_subscription', 'no_access', 'terms_required', 'too_many_active', 'free_use_spent']);
 
-export interface StoredRequest extends Omit<ConnectorRequest, 'id'> {
+export interface StoredRequest extends Omit<ConnectorRequest, 'id' | 'tool' | 'free'> {
+  /** Sem os campos = pedido de antes do preço grátis no cartão. */
+  tool?: ConnectorRequest['tool'];
+  free?: boolean;
+  /** Até quando o Claude está esperando este pedido na conversa, e quando ele leu o resultado (ver `noteConversation`). */
+  watchUntil?: string | null;
+  seenAt?: string;
   uid: string;
   keyId: string;
   /** Corpo enviado à criação da geração, guardado como foi conferido. */
@@ -42,10 +48,10 @@ const isOverdue = (r: Pick<StoredRequest, 'status' | 'expiresAt'>) => r.status =
 /** O que a tela e o Claude podem ver. */
 export function publicRequest(id: string, r: StoredRequest): ConnectorRequest {
   return {
-    id, keyName: r.keyName, status: isOverdue(r) ? 'expired' : r.status, kind: r.kind, mode: r.mode, modelName: r.modelName,
+    id, keyName: r.keyName, status: isOverdue(r) ? 'expired' : r.status, kind: r.kind, tool: r.tool ?? (r.kind === 'video' ? 'gen-video' : 'gen-image'), mode: r.mode, modelName: r.modelName,
     prompt: r.prompt, negativePrompt: r.negativePrompt, config: r.config, credits: r.credits, previews: r.previews,
     error: r.error, jobId: r.jobId, // Aprovados sem o campo são de antes da aprovação no chat: só existia a tela.
-    approvedVia: r.approvedVia ?? (r.status === 'approved' ? 'screen' : null), createdAt: r.createdAt, decidedAt: r.decidedAt, expiresAt: r.expiresAt,
+    approvedVia: r.approvedVia ?? (r.status === 'approved' ? 'screen' : null), free: r.free === true, createdAt: r.createdAt, decidedAt: r.decidedAt, expiresAt: r.expiresAt,
   };
 }
 
@@ -76,7 +82,7 @@ export async function createRequest(caller: KeyCaller, body: Record<string, unkn
   const createdAt = now();
   const data: StoredRequest = {
     uid, keyId: caller.keyId, keyName: caller.keyName, status: 'pending',
-    kind: job.kind, mode: job.mode, modelName: job.modelName, prompt: job.prompt, negativePrompt: job.negativePrompt || null,
+    kind: job.kind, tool: job.tool, mode: job.mode, modelName: job.modelName, prompt: job.prompt, negativePrompt: job.negativePrompt || null,
     config: job.config, credits: job.credits, previews, body, fingerprint, cardCodeHash: hashCode(cardCode),
     error: null, jobId: null, approvedVia: null, decidedAt: null, createdAt,
     expiresAt: new Date(Date.parse(createdAt) + CONNECTOR_LIMITS.approvalHours * 3600_000).toISOString(),
@@ -91,6 +97,20 @@ async function loadRequest(uid: string, id: unknown) {
   const data = snap?.data() as StoredRequest | undefined;
   if (!snap || !data || data.uid !== uid) throw new HttpError(404, 'request_missing', 'Pedido não encontrado.');
   return { ref: snap.ref, id: snap.id, data };
+}
+
+/**
+ * O que a conversa já sabe do pedido. Enquanto o Claude acompanha, ou depois de ler o resultado, o cartão não oferece
+ * avisá-lo. `id`: de um pedido já lido por `readRequest`, que confere o dono.
+ */
+export async function noteConversation(id: string, note: Pick<StoredRequest, 'watchUntil' | 'seenAt'>) {
+  await requests().doc(id).update(note).catch((e: unknown) => console.error('[conector] acompanhamento', id, e instanceof Error ? e.message : e));
+}
+
+/** O Claude ainda não sabe deste resultado nem está esperando por ele? */
+export async function claudeMissedIt(uid: string, id: string) {
+  const { data } = await loadRequest(uid, id);
+  return !data.seenAt && !(data.watchUntil && Date.parse(data.watchUntil) > Date.now());
 }
 
 /** Arquivos de referência do pedido, para as miniaturas do cartão. */
@@ -167,11 +187,14 @@ export async function denyRequestsOfKey(uid: string, keyId: string) {
   await Promise.all(snap.docs.filter(d => (d.data() as StoredRequest).keyId === keyId).map(d => denyRequest(uid, d.id).catch(() => {})));
 }
 
-/** Cria a geração de um pedido recém-aprovado: confere de novo, cobra o valor mostrado e coloca na fila. */
-async function generate(user: AuthedUser, ref: admin.firestore.DocumentReference, data: StoredRequest, jobId: string, via: 'screen' | 'chat') {
+/**
+ * Cria a geração de um pedido recém-aprovado: confere de novo, cobra o valor mostrado e coloca na fila.
+ * `free`: a pessoa viu "grátis". Se outro pedido já gastou o primeiro uso, este volta a esperar, agora com preço.
+ */
+async function generate(user: AuthedUser, ref: admin.firestore.DocumentReference, data: StoredRequest, jobId: string, via: 'screen' | 'chat', free: boolean) {
   try {
     await createGeneration(user, data.body, {
-      jobId, expectedCredits: data.credits, extra: { origin: { type: 'connector', requestId: ref.id, keyId: data.keyId } },
+      jobId, expectedCredits: data.credits, onlyIfFree: free, extra: { origin: { type: 'connector', requestId: ref.id, keyId: data.keyId } },
     });
   } catch (err) {
     // A geração pode ter entrado na fila antes do erro: nesse caso está aprovada e cobrada uma vez só.
@@ -180,7 +203,7 @@ async function generate(user: AuthedUser, ref: admin.firestore.DocumentReference
       const retry = err instanceof HttpError && RETRYABLE.has(err.code);
       const message = err instanceof HttpError ? err.message : 'Não foi possível criar a geração. Se os créditos saíram, já foram devolvidos.';
       await ref.update(retry
-        ? { status: 'pending', jobId: null, approvedVia: null, decidedAt: null, error: message }
+        ? { status: 'pending', jobId: null, approvedVia: null, free: false, decidedAt: null, error: message }
         : { status: 'failed', jobId: null, error: message });
       throw err instanceof HttpError ? err : new HttpError(500, 'generation_not_created', message);
     }
@@ -188,34 +211,40 @@ async function generate(user: AuthedUser, ref: admin.firestore.DocumentReference
   }
   // Se esta gravação falhar, a leitura do pedido acerta o estado depois (ver `readRequest`).
   await ref.update({ status: 'approved' }).catch((e: unknown) => console.error('[conector] aprovado sem gravar', ref.id, e instanceof Error ? e.message : e));
-  return publicRequest(ref.id, { ...data, status: 'approved', jobId, approvedVia: via, decidedAt: now() });
+  return publicRequest(ref.id, { ...data, status: 'approved', jobId, approvedVia: via, free, decidedAt: now() });
 }
 
-/** A pessoa aprovou na tela, logada. */
-export async function approveRequest(user: AuthedUser, id: unknown): Promise<ConnectorRequest> {
+/** A pessoa aprovou na tela, logada. `free`: a tela mostrava "grátis". */
+export async function approveRequest(user: AuthedUser, id: unknown, free = false): Promise<ConnectorRequest> {
   const jobId = newJobId();
-  const { ref, data } = await decide(user.uid, id, { status: 'approving', jobId, approvedVia: 'screen', error: null });
-  return generate(user, ref, data, jobId, 'screen');
+  const { ref, data } = await decide(user.uid, id, { status: 'approving', jobId, approvedVia: 'screen', free, error: null });
+  return generate(user, ref, data, jobId, 'screen', free);
 }
 
-/** A pessoa aprovou no cartão da conversa. Regra e limites são conferidos e gravados junto com a decisão. */
-export async function approveFromCard(caller: KeyCaller, id: unknown, code: unknown): Promise<ConnectorRequest> {
+/**
+ * A pessoa aprovou no cartão da conversa. Regra e limites, da conexão e da conta, são conferidos e gravados junto com a
+ * decisão. `free` não fura limite: com ele, ou o uso sai de graça ou nada acontece (ver `chargeCredit`).
+ */
+export async function approveFromCard(caller: KeyCaller, id: unknown, code: unknown, free = false): Promise<ConnectorRequest> {
   const jobId = newJobId();
   const keyRef = keys().doc(caller.keyId);
   const day = today();
-  const { ref, data } = await decide(caller.user.uid, id, { status: 'approving', jobId, approvedVia: 'chat', error: null }, async (tx, r) => {
+  const { ref, data } = await decide(caller.user.uid, id, { status: 'approving', jobId, approvedVia: 'chat', free, error: null }, async (tx, r) => {
     assertCard(caller, r, code);
-    const key = (await tx.get(keyRef)).data() as StoredKey | undefined;
+    const [snap, account] = await Promise.all([tx.get(keyRef), accountLimit(caller.user.uid, tx)]);
+    const key = snap.data() as StoredKey | undefined;
     if (!key || !isLive(key)) throw new HttpError(401, 'invalid_key', 'Este acesso foi cancelado ou venceu.');
     const spent = chatSpentToday(key);
-    const blocked = chatApprovalBlock(chatRule(key), spent, r.credits);
+    const cost = free ? 0 : r.credits;
+    const blocked = chatApprovalBlock(chatRule(key), spent, cost, account);
     if (blocked) throw new HttpError(403, 'chat_approval_blocked', `${blocked} Aprove na Creator Lab.`);
-    return () => { tx.update(keyRef, { chatSpend: { day, credits: spent + r.credits } }); };
+    return () => { tx.update(keyRef, { chatSpend: { day, credits: spent + cost } }); };
   });
   try {
-    return await generate(caller.user, ref, data, jobId, 'chat');
+    return await generate(caller.user, ref, data, jobId, 'chat', free);
   } catch (err) {
     // Nada foi gerado: devolve o espaço do limite do dia.
+    if (free) throw err;
     await adminDb.runTransaction(async (tx: admin.firestore.Transaction) => {
       const spend = ((await tx.get(keyRef)).data() as StoredKey | undefined)?.chatSpend;
       if (spend?.day === day) tx.update(keyRef, { chatSpend: { day, credits: Math.max(0, spend.credits - data.credits) } });

@@ -48,8 +48,11 @@ export function refundFields(total: number, fromExtra = 0) {
  * Garante: acesso pelo plano, 1º uso grátis, saldo nunca negativo, registro no extrato.
  * Lança HttpError 402 (sem créditos) ou 403 (plano sem acesso).
  */
-/** `costOverride`: custo deste uso quando varia com o pedido (ex.: quantidade de ideias). */
-export async function chargeCredit(uid: string, tool: ToolId, costOverride?: number): Promise<ChargeResult> {
+/**
+ * `costOverride`: custo deste uso quando varia com o pedido (ex.: quantidade de ideias).
+ * `onlyIfFree`: a pessoa viu "grátis" ao aprovar. Se o primeiro uso já tiver sido gasto, não cobra e lança 409.
+ */
+export async function chargeCredit(uid: string, tool: ToolId, costOverride?: number, onlyIfFree = false): Promise<ChargeResult> {
   const userRef = adminDb.collection('users').doc(uid) as admin.firestore.DocumentReference;
 
   return adminDb.runTransaction(async (tx: admin.firestore.Transaction) => {
@@ -69,6 +72,9 @@ export async function chargeCredit(uid: string, tool: ToolId, costOverride?: num
     const credits = state.credits;
     const isTrial = check.trial;
     const charged = isTrial ? 0 : check.cost;
+    if (onlyIfFree && charged > 0) {
+      throw new HttpError(409, 'free_use_spent', `O primeiro uso grátis desta ferramenta já foi usado. Agora este pedido custa ${charged} créditos.`);
+    }
     // Primeiro a cota do mês; o que faltar sai dos créditos avulsos válidos.
     const fromMonthly = Math.min(charged, state.monthlyCredits);
     const fromExtra = charged - fromMonthly;

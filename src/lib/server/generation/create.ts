@@ -177,6 +177,8 @@ interface CreateOptions {
   jobId?: string;
   /** Preço que a pessoa aprovou: se o preço de hoje for outro, nada é cobrado. */
   expectedCredits?: number;
+  /** A pessoa aprovou vendo "grátis": se não for mais o primeiro uso, nada é cobrado. */
+  onlyIfFree?: boolean;
   /** Campos extras do pedido (ex.: origem no conector). */
   extra?: Partial<Pick<StoredJob, 'origin'>>;
 }
@@ -199,7 +201,7 @@ export async function createGeneration(user: AuthedUser, body: any, options: Cre
   let charge: ChargeResult | null = null;
   const id = options.jobId || newJobId();
   try {
-    charge = await chargeCredit(uid, tool, credits);
+    charge = await chargeCredit(uid, tool, credits, options.onlyIfFree);
     const job: Omit<StoredJob, 'id'> = { ...prepared, ...chargeFields(charge), ...options.extra, createdAt: new Date().toISOString() };
     await adminDb.collection('gen_jobs').doc(id).set(job);
     charge = null; // a partir daqui, o estorno é da fila (failJob)

@@ -13,7 +13,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
 /** Um acesso à conta (conexão ou chave): quem é, o que pode aprovar no chat e como tirar. */
 export function KeyItem({ item }: { item: ConnectorKey }) {
-  const { busy, run } = useConnector();
+  const { busy, limit, run } = useConnector();
   const rule = item.chatApproval;
   const login = item.kind === 'login';
   const Icon = login ? Link2 : KeyRound;
@@ -62,7 +62,7 @@ export function KeyItem({ item }: { item: ConnectorKey }) {
               <p className="font-medium text-white">Aprovação no chat: {rule.enabled ? 'ligada' : 'desligada'}</p>
               <p className="text-gray-400">
                 {rule.enabled
-                  ? `Até ${rule.perRequest} créditos por pedido e ${rule.perDay} por dia. Hoje: ${item.chatSpentToday}.`
+                  ? `Até ${rule.perRequest} créditos por pedido e ${rule.perDay} por dia. Hoje: ${item.chatSpentToday}.${limit && rule.perDay > limit.perDay ? ` O limite da conta, de ${limit.perDay} por dia, vale primeiro.` : ''}`
                   : 'Você aprova cada pedido na Creator Lab.'}
               </p>
             </div>

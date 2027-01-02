@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { HttpError, requireUser } from '@/lib/server/auth';
 import { errorResponse } from '@/lib/server/tool';
-import { assertConnectorAccess, createKey, findKeyToRenew, listExpiredKeys, listKeys, renewKey, revokeKey, setChatApproval } from '@/lib/server/conector/chaves';
+import { accountLimit, assertConnectorAccess, createKey, findKeyToRenew, listExpiredKeys, listKeys, renewKey, revokeKey, setAccountLimit, setChatApproval } from '@/lib/server/conector/chaves';
 import { addReference, listReferences, publicReference, removeReference } from '@/lib/server/conector/referencias';
 import { withResults } from '@/lib/server/conector/resultados';
 import { approveRequest, denyRequest, denyRequestsOfKey, listRequests } from '@/lib/server/conector/pedidos';
@@ -22,10 +22,10 @@ export async function POST(req: Request) {
 
     switch (body?.action) {
       case 'list': {
-        const [keys, expired, requests, references] = await Promise.all([
-          listKeys(user.uid), listExpiredKeys(user.uid), listRequests(user.uid).then(withResults), listReferences(user.uid),
+        const [keys, expired, requests, references, account] = await Promise.all([
+          listKeys(user.uid), listExpiredKeys(user.uid), listRequests(user.uid).then(withResults), listReferences(user.uid), accountLimit(user.uid),
         ]);
-        return reply({ keys, expired, requests, references: references.map(publicReference) });
+        return reply({ keys, expired, requests, references: references.map(publicReference), account });
       }
       case 'create-key':
         return reply(await createKey(user, body.name, body.hours));
@@ -39,8 +39,10 @@ export async function POST(req: Request) {
         return reply({ revoked: true });
       case 'set-approval':
         return reply({ chatApproval: await setChatApproval(user.uid, body.id, body) });
+      case 'set-account-limit':
+        return reply({ account: await setAccountLimit(user.uid, body.perDay) });
       case 'approve':
-        return reply({ request: await approveRequest(user, body.id) });
+        return reply({ request: await approveRequest(user, body.id, body.free === true) });
       case 'deny':
         await denyRequest(user.uid, body.id);
         return reply({ denied: true });

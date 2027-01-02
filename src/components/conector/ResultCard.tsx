@@ -30,7 +30,7 @@ export function ResultCard({ request }: { request: ConnectorRequest }) {
       )}
       <div className="flex items-baseline justify-between gap-3 px-4 py-3 text-sm">
         <p className="text-gray-200">{request.modelName}</p>
-        <p className="shrink-0 text-gray-400">{result?.status === 'failed' ? 'créditos devolvidos' : `${request.credits} créditos`}</p>
+        <p className="shrink-0 text-gray-400">{request.free ? 'primeiro uso grátis' : result?.status === 'failed' ? 'créditos devolvidos' : `${request.credits} créditos`}</p>
       </div>
     </article>
   );

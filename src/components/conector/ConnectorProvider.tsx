@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { callTool } from '@/lib/client/api';
-import type { ConnectorKey, ConnectorReference, ConnectorRequest } from '@/lib/conector';
+import type { AccountLimit, ConnectorKey, ConnectorReference, ConnectorRequest } from '@/lib/conector';
 
 const API = '/api/conector';
 const REFRESH_MS = 8_000;
@@ -12,7 +12,7 @@ export const errorText = (e: unknown, fallback: string) => (e instanceof Error &
 export const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 export const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6';
 
-export type Action = 'approve' | 'deny' | 'revoke' | 'create' | 'rule';
+export type Action = 'approve' | 'deny' | 'revoke' | 'create' | 'rule' | 'limit';
 
 interface ConnectorState {
   /** `null` enquanto carrega pela primeira vez. */
@@ -21,6 +21,8 @@ interface ConnectorState {
   expired: ConnectorKey[];
   requests: ConnectorRequest[];
   references: ConnectorReference[];
+  /** Limite da conta na aprovação no chat. `null` enquanto carrega. */
+  limit: AccountLimit | null;
   loadError: string;
   actionError: string;
   busy: { id: string; action: Action } | null;
@@ -44,17 +46,19 @@ export function ConnectorProvider({ children }: { children: React.ReactNode }) {
   const [expired, setExpired] = useState<ConnectorKey[]>([]);
   const [requests, setRequests] = useState<ConnectorRequest[]>([]);
   const [references, setReferences] = useState<ConnectorReference[]>([]);
+  const [limit, setLimit] = useState<AccountLimit | null>(null);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState<ConnectorState['busy']>(null);
 
   const load = useCallback(async () => {
     try {
-      const { data } = await callTool<{ keys: ConnectorKey[]; expired: ConnectorKey[]; requests: ConnectorRequest[]; references: ConnectorReference[] }>(API, { action: 'list' });
+      const { data } = await callTool<{ keys: ConnectorKey[]; expired: ConnectorKey[]; requests: ConnectorRequest[]; references: ConnectorReference[]; account: AccountLimit }>(API, { action: 'list' });
       setKeys(data.keys);
       setExpired(data.expired);
       setRequests(data.requests);
       setReferences(data.references);
+      setLimit(data.account);
       setLoadError('');
     } catch (e) {
       setLoadError(errorText(e, 'Não foi possível carregar. Confira sua conexão.'));
@@ -85,7 +89,7 @@ export function ConnectorProvider({ children }: { children: React.ReactNode }) {
     }
   }, [load]);
 
-  const value = useMemo(() => ({ keys, expired, requests, references, loadError, actionError, busy, load, run }),
-    [keys, expired, requests, references, loadError, actionError, busy, load, run]);
+  const value = useMemo(() => ({ keys, expired, requests, references, limit, loadError, actionError, busy, load, run }),
+    [keys, expired, requests, references, limit, loadError, actionError, busy, load, run]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

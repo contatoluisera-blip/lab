@@ -5,7 +5,9 @@
  */
 
 /** Mudou o cartão, muda o endereço: os chats guardam a página em cache. */
-export const CARD_URI = 'ui://creator-lab/pedido-2.html';
+export const CARD_URI = 'ui://creator-lab/pedido-3.html';
+/** Chats que ainda não atualizaram a lista de ferramentas pedem este. Recebem o cartão atual. */
+export const PREVIOUS_CARD_URI = 'ui://creator-lab/pedido-2.html';
 export const CARD_MIME = 'text/html;profile=mcp-app';
 /** Chave de `_meta` com os dados do cartão. */
 export const CARD_META = 'creator-lab/cartao';
@@ -21,6 +23,8 @@ export interface CardData {
   titulo: string;
   detalhes: string;
   creditos: number;
+  /** Primeiro uso da ferramenta: o pedido não cobra. Vai junto na aprovação, para nunca cobrar de quem viu "grátis". */
+  gratis: boolean;
   saldo: number;
   prompt: string;
   evitar: string | null;
@@ -31,6 +35,8 @@ export interface CardData {
   /** Motivo de não poder aprovar na conversa. `null` = pode. */
   bloqueio: string | null;
   arquivos: { tipo: 'image' | 'video'; imagem?: string; url?: string }[];
+  /** Ficou pronto sem o Claude estar acompanhando: o cartão oferece mostrar a ele. */
+  avisar: boolean;
   link: string;
   linkRegras: string;
 }
@@ -70,7 +76,7 @@ button.text:hover{background:none}
 const SCRIPT = `
 (function(){
   var META=${JSON.stringify(CARD_META)},OURS=${JSON.stringify(CARD_ERROR)};
-  var calls={},seq=0,data=null,code=null,busy=false,timer=null,started=Date.now(),expanded=false,refused=false,shownFiles='',told='';
+  var calls={},seq=0,data=null,code=null,busy=false,canTell=false,sent='',timer=null,started=Date.now(),expanded=false,refused=false,shownFiles='',told='';
   var $=function(id){return document.getElementById(id)};
   function post(m){m.jsonrpc='2.0';window.parent.postMessage(m,'*')}
   function ask(method,params,wait){return new Promise(function(ok,no){
@@ -87,8 +93,8 @@ const SCRIPT = `
     if(!data)return;
     var waiting=data.estado==='esperando',working=data.estado==='aprovando'||data.estado==='gerando';
     var blocked=data.bloqueio||(code?null:'Este cartão não pode aprovar. Aprove na Creator Lab.');
-    var short=data.saldo<data.creditos;
-    $('title').textContent=data.titulo;$('price').textContent=data.creditos+' créditos';say('details',data.detalhes);
+    var short=!data.gratis&&data.saldo<data.creditos,offer=data.estado==='pronto'&&data.avisar&&canTell;
+    $('title').textContent=data.titulo;$('price').textContent=data.gratis?'Grátis':data.creditos+' créditos';say('details',data.detalhes);
     if(data.referencias&&data.referencias.length&&!$('refs').childElementCount)data.referencias.forEach(function(src,i){
       if(src.indexOf('data:image/')!==0)return;var img=document.createElement('img');img.src=src;img.alt='Imagem de referência '+(i+1);$('refs').appendChild(img)});
     show('refs',waiting&&$('refs').childElementCount>0);
@@ -102,8 +108,8 @@ const SCRIPT = `
     show('open',(waiting&&(!!blocked||short||refused))||data.estado==='pronto'||data.estado==='decidir');
     $('open').textContent=waiting?(blocked||short?'Aprovar na Creator Lab':'Abrir na Creator Lab'):data.estado==='decidir'?'Decidir na Creator Lab':'Abrir na Creator Lab';
     $('open').className=(waiting&&(blocked||short))||data.estado==='decidir'?'main':'';
-    show('actions',!$('approve').hidden||!$('deny').hidden||!$('open').hidden);
-    say('note',!waiting?'':busy?'Se o Claude pedir uma confirmação, é só permitir.':short?'Seu saldo é de '+data.saldo+' créditos e não cobre este pedido.':blocked?blocked:'Seu saldo fica em '+(data.saldo-data.creditos)+' créditos.');
+    show('tell',offer);show('actions',!$('approve').hidden||!$('deny').hidden||!$('open').hidden||offer);
+    say('note',!waiting?sent:busy?'Se o Claude pedir uma confirmação, é só permitir.':short?'Seu saldo é de '+data.saldo+' créditos e não cobre este pedido.':blocked?blocked:data.gratis?'É o primeiro uso desta ferramenta: nada será cobrado. Depois, um pedido como este custa '+data.creditos+' créditos.':'Seu saldo fica em '+(data.saldo-data.creditos)+' créditos.');
     $('note').className=waiting&&(short||blocked)?'warn':'muted';
     show('rules',waiting&&!!data.bloqueio);
     say('error',error||(waiting&&data.mensagem)||'');
@@ -118,7 +124,7 @@ const SCRIPT = `
       else if(f.imagem&&f.imagem.indexOf('data:image/')===0){el=document.createElement('img');el.src=f.imagem;el.alt=data.titulo}
       if(el)$('files').appendChild(el)});
   }
-  /* A IA só fica sabendo do que já aconteceu, na próxima mensagem da pessoa. Nada é enviado em nome dela. */
+  /* Se o Claude não está acompanhando, ele fica sabendo na próxima mensagem da pessoa. Nada é enviado em nome dela. */
   function tell(){
     var facts={gerando:'aprovado pela pessoa; a geração começou e o cartão mostra o resultado quando ficar pronto',pronto:'pronto; a pessoa já vê o resultado no cartão',recusado:'recusado pela pessoa; nada foi cobrado',falhou:'não foi gerado'};
     var fact=facts[data.estado];if(!fact||told===data.estado)return;told=data.estado;
@@ -139,11 +145,18 @@ const SCRIPT = `
   }
   function decide(action){return function(e){
     if(!e.isTrusted||busy||!data||!code)return;busy=action;refused=false;render();
-    tool(action==='aprovar'?'cartao_aprovar':'cartao_recusar',{pedido:data.pedido,codigo:code},300000).then(function(d){busy=false;started=Date.now();take(d);render();tell();plan()})
+    tool(action==='aprovar'?'cartao_aprovar':'cartao_recusar',{pedido:data.pedido,codigo:code,gratis:data.gratis},300000).then(function(d){busy=false;started=Date.now();take(d);render();tell();plan()})
       .catch(function(err){busy=false;refused=!!err.refused;render(err.message);
         /* A situação real manda: se a aprovação chegou mesmo assim, o erro some. */
         tool('cartao_situacao',{pedido:data.pedido}).then(function(d){take(d);render(data.estado==='esperando'?err.message:'');tell()}).catch(function(){}).then(plan)});
   }}
+  /* Só com o clique da pessoa. O chat ainda pode pedir a permissão dela ou deixar o texto pronto para ela enviar. */
+  function tellClaude(e){
+    if(!e.isTrusted||!data)return;sent='';render();
+    ask('ui/message',{role:'user',content:[{type:'text',text:'O pedido '+data.pedido+' da Creator Lab ficou pronto. Veja o resultado e continue.'}]})
+      .then(function(r){sent=r&&r.isError?'O Claude não aceitou o aviso. Escreva na conversa que o pedido ficou pronto.':'Se o Claude pedir, permita o aviso ou envie o texto que ele deixou na caixa de mensagem.';render()})
+      .catch(function(){sent='Não deu para confirmar o aviso. Se nada acontecer, escreva na conversa que o pedido ficou pronto.';render()});
+  }
   function link(field){return function(){ask('ui/open-link',{url:data[field]}).catch(function(){render('Não foi possível abrir daqui. Abra a Creator Lab no navegador.')})}}
   function theme(c){
     if(!c)return;if(c.theme)document.documentElement.style.colorScheme=c.theme;
@@ -171,11 +184,11 @@ const SCRIPT = `
   });
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&data)refresh()});
   $('approve').addEventListener('click',decide('aprovar'));$('deny').addEventListener('click',decide('recusar'));
-  $('open').addEventListener('click',link('link'));$('rules').addEventListener('click',link('linkRegras'));
+  $('tell').addEventListener('click',tellClaude);$('open').addEventListener('click',link('link'));$('rules').addEventListener('click',link('linkRegras'));
   $('more').addEventListener('click',function(){expanded=!expanded;render()});
   new ResizeObserver(size).observe($('card'));
   ask('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'creator-lab-pedido',version:'1.0.0'},appCapabilities:{availableDisplayModes:['inline']}})
-    .then(function(r){theme(r&&r.hostContext);post({method:'ui/notifications/initialized',params:{}});size()}).catch(function(err){say('loading',err.message)});
+    .then(function(r){canTell=!!(r&&r.hostCapabilities&&r.hostCapabilities.message);theme(r&&r.hostContext);post({method:'ui/notifications/initialized',params:{}});size()}).catch(function(err){say('loading',err.message)});
 })();
 `;
 
@@ -190,7 +203,7 @@ export const CARD_HTML = `<!doctype html>
 <div id="files" class="files"></div>
 <p id="status" class="status" role="status"><span id="dot" class="dot"></span><span id="statusText"></span></p>
 <p id="error" class="warn" role="alert" hidden></p>
-<div id="actions" class="actions"><button id="approve" class="main" type="button">Aprovar e gerar</button><button id="open" type="button"></button><button id="deny" type="button">Recusar</button></div>
+<div id="actions" class="actions"><button id="approve" class="main" type="button">Aprovar e gerar</button><button id="tell" type="button" hidden>Mostrar ao Claude</button><button id="open" type="button"></button><button id="deny" type="button">Recusar</button></div>
 <p id="note" class="muted"></p>
 <button id="rules" class="text" type="button">Mudar a regra de aprovação no chat</button>
 </div></main><script>${SCRIPT}</script></body></html>`;

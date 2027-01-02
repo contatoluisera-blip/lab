@@ -2,7 +2,7 @@ import * as admin from 'firebase-admin';
 import { createHash, randomBytes } from 'crypto';
 import { adminDb, isAdminReady } from '@/lib/firebase/admin';
 import { AuthedUser, HttpError, isTeamMember } from '@/lib/server/auth';
-import { CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ChatApproval, ConnectorKey, KEY_RENEW_DAYS, KEY_VALIDITY, renewCode } from '@/lib/conector';
+import { ACCOUNT_PER_DAY_DEFAULT, AccountLimit, CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ChatApproval, ConnectorKey, KEY_RENEW_DAYS, KEY_VALIDITY, renewCode } from '@/lib/conector';
 
 /*
  * Acessos ao conector: chaves de API e conexões por login (ver `conexao.ts`), na mesma coleção, com a mesma regra de
@@ -10,6 +10,8 @@ import { CHAT_APPROVAL_DEFAULT, CONNECTOR_LIMITS, ChatApproval, ConnectorKey, KE
  * do documento é o resumo da chave ou, na conexão por login, um número sorteado. Coleção fechada nas regras.
  */
 export const keys = () => adminDb.collection('api_keys') as admin.firestore.CollectionReference;
+/** Escolhas da conta inteira. Hoje só o teto por dia. Coleção fechada nas regras. */
+const accounts = () => adminDb.collection('api_accounts') as admin.firestore.CollectionReference;
 const PREFIX = 'cl_live_';
 const KEY_FORMAT = /^cl_live_[A-Za-z0-9_-]{43}$/;
 /** Grava o último uso no máximo uma vez por minuto. */
@@ -57,6 +59,20 @@ export interface StoredKey {
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 export const chatRule = (k: StoredKey): ChatApproval => k.chatApproval ?? CHAT_APPROVAL_DEFAULT;
 export const chatSpentToday = (k: StoredKey) => (k.chatSpend?.day === today() ? k.chatSpend.credits : 0);
+
+/**
+ * Teto da conta e o que já foi aprovado hoje no chat. A soma vem dos próprios acessos, que nunca são apagados: tirar
+ * uma conexão e criar outra não abre espaço novo. Com `tx`, vale junto com a decisão.
+ */
+export async function accountLimit(uid: string, tx?: admin.firestore.Transaction): Promise<AccountLimit> {
+  const choice = accounts().doc(uid);
+  const all = keys().where('uid', '==', uid);
+  const [own, used] = await Promise.all([tx ? tx.get(choice) : choice.get(), tx ? tx.get(all) : all.get()]);
+  return {
+    perDay: (own.data() as { perDay?: number } | undefined)?.perDay ?? ACCOUNT_PER_DAY_DEFAULT,
+    spentToday: used.docs.reduce((sum, d) => sum + chatSpentToday(d.data() as StoredKey), 0),
+  };
+}
 
 export interface KeyCaller {
   user: AuthedUser;
@@ -197,18 +213,25 @@ export async function revokeKey(uid: string, id: unknown) {
   await snap.ref.update({ revokedAt: new Date().toISOString(), ...((snap.data() as StoredKey).login ? { 'login.access': [], 'login.refresh': [] } : {}) });
 }
 
+const readLimit = (value: unknown, max: number, label: string) => {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new HttpError(400, 'bad_limit', `O limite por ${label} precisa ser um número inteiro de 1 a ${max}.`);
+  }
+  return value;
+};
+
+/** Teto da conta. Chamada só pela tela: nenhuma conexão muda o próprio limite. */
+export async function setAccountLimit(uid: string, rawPerDay: unknown) {
+  await accounts().doc(uid).set({ perDay: readLimit(rawPerDay, CONNECTOR_LIMITS.chatPerDay, 'dia'), updatedAt: new Date().toISOString() });
+  return accountLimit(uid);
+}
+
 /** Liga, desliga ou muda os limites da aprovação no chat. Chamada só pela tela: uma chave não muda a própria regra. */
 export async function setChatApproval(uid: string, id: unknown, raw: { enabled?: unknown; perRequest?: unknown; perDay?: unknown }) {
   const snap = await loadOwnKey(uid, id);
   if (!isLive(snap.data() as StoredKey)) throw new HttpError(409, 'key_revoked', 'Este acesso foi cancelado ou venceu.');
-  const limit = (value: unknown, max: number, label: string) => {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
-      throw new HttpError(400, 'bad_limit', `O limite por ${label} precisa ser um número inteiro de 1 a ${max}.`);
-    }
-    return value;
-  };
-  const perRequest = limit(raw.perRequest, CONNECTOR_LIMITS.chatPerRequest, 'pedido');
-  const perDay = limit(raw.perDay, CONNECTOR_LIMITS.chatPerDay, 'dia');
+  const perRequest = readLimit(raw.perRequest, CONNECTOR_LIMITS.chatPerRequest, 'pedido');
+  const perDay = readLimit(raw.perDay, CONNECTOR_LIMITS.chatPerDay, 'dia');
   if (perDay < perRequest) throw new HttpError(400, 'bad_limit', 'O limite por dia não pode ser menor que o limite por pedido.');
   const chatApproval: ChatApproval = { enabled: raw.enabled === true, perRequest, perDay };
   await snap.ref.update({ chatApproval });
